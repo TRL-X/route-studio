@@ -42,8 +42,6 @@ export interface ConnectionProfile {
   recoveryUploadImage: number | null;
   upgradeOnly: boolean;
   activation: 'test' | 'upload-only';
-  // Custom v1 errors require a device-defined mapping to route group errors.
-  routeV1Errors: Record<string, number>;
 }
 export const DEFAULT_PROFILE: Readonly<ConnectionProfile> = {
   protocolVersion: 2,
@@ -87,7 +85,6 @@ export const DEFAULT_PROFILE: Readonly<ConnectionProfile> = {
   recoveryUploadImage: null,
   upgradeOnly: false,
   activation: 'test',
-  routeV1Errors: {},
 };
 export function profileKey(mode: DeviceMode, transport: TransportKind): ProfileKey {
   return mode === 'recovery' ? 'recovery-usb' : `application-${transport}`;
@@ -141,7 +138,7 @@ export function validateProfile(value: unknown, key: ProfileKey): ConnectionProf
       throw new Error(`Invalid setting: ${name}`);
   }
   const choices = {
-    protocolVersion: [1, 2],
+    protocolVersion: key === 'recovery-usb' ? [1, 2] : [2],
     serialFraming: ['console', 'raw'],
     dataBits: [7, 8],
     stopBits: [1, 2],
@@ -172,13 +169,6 @@ export function validateProfile(value: unknown, key: ProfileKey): ConnectionProf
     throw new Error('Invalid setting: usbFilters');
   if (result.recoveryUploadImage !== null && !uint16(result.recoveryUploadImage))
     throw new Error('Invalid setting: recoveryUploadImage');
-  if (
-    !result.routeV1Errors ||
-    typeof result.routeV1Errors !== 'object' ||
-    Array.isArray(result.routeV1Errors) ||
-    Object.entries(result.routeV1Errors).some(([k, v]) => !/^[1-9]\d*$/.test(k) || !uint16(v) || v === 0)
-  )
-    throw new Error('Invalid setting: routeV1Errors');
   if (result.serialFraming === 'raw' && result.dataBits !== 8)
     throw new Error('Raw SMP requires 8 data bits');
   return structuredClone(result);
@@ -186,7 +176,13 @@ export function validateProfile(value: unknown, key: ProfileKey): ConnectionProf
 export function loadProfile(key: ProfileKey): ConnectionProfile {
   try {
     const saved = globalThis.localStorage?.getItem(`route-studio.device.${key}`);
-    if (saved) return validateProfile(JSON.parse(saved), key);
+    if (saved) {
+      const profile = JSON.parse(saved);
+      // Preserve the remaining transport settings when upgrading an existing installation.
+      delete profile.routeV1Errors;
+      if (key !== 'recovery-usb') profile.protocolVersion = 2;
+      return validateProfile(profile, key);
+    }
   } catch {
     /* Unsupported storage or an obsolete profile uses defaults. */
   }

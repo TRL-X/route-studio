@@ -26,6 +26,7 @@
     "desktop:compile": "node scripts/build-electron.mjs"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "3.0.0",
     "@radix-ui/themes": "3.3.0",
     "cborg": "6.2.1",
     "electron-updater": "6.8.12",
@@ -34,6 +35,7 @@
     "geotiff": "3.0.5",
     "lucide-react": "1.57.0",
     "maplibre-gl": "6.14.0",
+    "pbf": "5.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "semver": "7.8.6"

@@ -78,17 +78,24 @@ test('distinguishes global SMP errors and route/FS group errors', () => {
   expect(() => checked({ rc: '0' })).toThrow(DeviceError);
 });
 
-test('maps only explicitly configured v1 route errors into group errors', async () => {
-  const { defaultProfile } = await import('../../src/device/config');
-  const mapped = new RouteClient(async () => ({ rc: 101 }), {
-    ...defaultProfile('application-usb'),
-    protocolVersion: 1,
-    routeV1Errors: { '101': 11 },
-  });
-  await expect(mapped.delete(1, 0n)).rejects.toMatchObject({ group: 64, rc: 11 });
-  const unmapped = new RouteClient(async () => ({ rc: 2 }), {
-    ...defaultProfile('application-usb'),
-    protocolVersion: 1,
-  });
-  await expect(unmapped.delete(1, 0n)).rejects.toMatchObject({ group: 0, rc: 2 });
+test('requires route API v2 and RTE format 1', async () => {
+  for (const reply of [
+    { version: 1, format_version: 1 },
+    { version: 2, format_version: 2 },
+  ]) {
+    await expect(new RouteClient(async () => reply).status()).rejects.toMatchObject({ kind: 'version' });
+  }
+});
+
+test('rejects a MAP success response for a different installed route', async () => {
+  const firmware = populated(),
+    route = (await new RouteClient(firmware.request).list()).items[0];
+  const client = new RouteClient(async () => ({
+    upload_id: 80,
+    size: 64,
+    state: 'ready',
+    route_id: route.id + 1,
+    rev: 3,
+  }));
+  await expect(client.commit(80, route)).rejects.toMatchObject({ kind: 'protocol' });
 });

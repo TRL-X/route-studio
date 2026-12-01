@@ -1,9 +1,14 @@
 import { fitData } from './smp';
 import { checked, DeviceError } from './mcumgr';
-import { RouteClient, routeFailure, uint, type UploadStatus } from './routes';
+import { RouteClient, mapGroup, routeGroup, uint, type DeviceRoute, type UploadStatus } from './routes';
 
 export interface UploadJob {
   bytes: Uint8Array;
+  map?: DeviceRoute;
+  replaced?: { size: number; rev: bigint };
+  prepareAttempted?: boolean;
+  previousIds?: Set<number>;
+  commitAttempted?: boolean;
   reqId: Uint8Array;
   uploadId?: number;
   remote?: UploadStatus;
@@ -26,6 +31,8 @@ export async function transferRoute(
   progress: (value: UploadProgress) => void,
   wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)),
 ) {
+  const group = job.map ? mapGroup : routeGroup;
+  const failure = (code: number) => new DeviceError('device', group, code);
   const accept = (reply: UploadStatus) => {
     if (reply.size !== job.bytes.length || (job.uploadId !== undefined && reply.uploadId !== job.uploadId))
       throw new DeviceError('protocol');
@@ -36,25 +43,48 @@ export async function transferRoute(
   progress({ state: 'preparing', off: 0 });
   if (job.uploadId === undefined) {
     // Repeating PREPARE with the same request ID recovers a lost PREPARE response.
-    accept(await client.prepare(job.reqId, job.bytes.length));
+    if (job.map && job.prepareAttempted && job.replaced) {
+      const info = await client.mapInfo(job.map.id);
+      // With a MAP still installed, replaying an unacknowledged PREPARE to cancel
+      // could start a new replacement after a reboot. Leave the installed MAP alone.
+      if (job.cancelRequested && info.size > 0) throw failure(10);
+      if (info.size > 0 && (info.rev !== job.replaced.rev || info.size !== job.replaced.size))
+        throw failure(11);
+    }
+    job.prepareAttempted = true;
+    accept(await client.prepare(job.reqId, job.bytes.length, job.map));
   } else {
     try {
-      accept(await client.uploadStatus(job.uploadId));
+      accept(await client.uploadStatus(job.uploadId, undefined, job.map));
     } catch (error) {
-      if (!(error instanceof DeviceError && error.group === 64 && error.rc === 2)) throw error;
+      if (!(error instanceof DeviceError && error.group === group && error.rc === 2)) throw error;
       // The device can reboot after committing but before the READY response.
-      const catalog = await client.list();
-      const entry = catalog.items.find((item) => item.id === job.uploadId);
-      if (!entry || entry.size !== job.bytes.length || entry.state !== 'ready') {
+      // Group 66 INFO only reports size. A lost transaction cannot prove which MAP was installed.
+      const catalog = !job.map && job.commitAttempted ? await client.list() : undefined;
+      const crc =
+        job.bytes.length >= 18
+          ? new DataView(job.bytes.buffer, job.bytes.byteOffset).getUint32(14, true)
+          : undefined;
+      const matches = catalog?.items.filter(
+        (item) =>
+          item.state === 'ready' &&
+          item.size === job.bytes.length &&
+          (job.remote?.routeId
+            ? item.id === job.remote.routeId
+            : job.previousIds && !job.previousIds.has(item.id) && item.crc === crc),
+      );
+      if (matches?.length !== 1) {
         job.remote = { uploadId: job.uploadId, size: job.bytes.length, state: 'expired', error: 10 };
-        throw routeFailure(10);
+        throw failure(10);
       }
+      const entry = matches[0];
       accept({
-        uploadId: entry.id,
+        uploadId: job.uploadId,
+        routeId: entry.id,
         size: entry.size,
         state: 'ready',
         name: entry.name,
-        rev: catalog.rev,
+        rev: catalog!.rev,
         error: 0,
       });
     }
@@ -62,7 +92,7 @@ export async function transferRoute(
   let remote = job.remote!;
   if (remote.state === 'receiving') {
     if (job.cancelRequested) {
-      remote = accept(await client.cancel(remote.uploadId));
+      remote = accept(await client.cancel(remote.uploadId, job.map));
     } else {
       // STAT flushes/closes the FS handle; its size is the authoritative resume offset.
       const stat = checked(await client.request(8, 1, 'read', { name: remote.path }));
@@ -81,8 +111,11 @@ export async function transferRoute(
         progress({ state: 'receiving', off });
       }
       // Cancel only between complete SMP requests, never halfway through an SMP packet.
+      if (!job.cancelRequested) job.commitAttempted = true;
       remote = accept(
-        job.cancelRequested ? await client.cancel(remote.uploadId) : await client.commit(remote.uploadId),
+        job.cancelRequested
+          ? await client.cancel(remote.uploadId, job.map)
+          : await client.commit(remote.uploadId, job.map),
       );
     }
   }
@@ -95,10 +128,14 @@ export async function transferRoute(
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new DeviceError('timeout');
     remote = accept(
-      await client.uploadStatus(remote.uploadId, Math.min(client.profile.requestTimeoutMs, remaining)),
+      await client.uploadStatus(
+        remote.uploadId,
+        Math.min(client.profile.requestTimeoutMs, remaining),
+        job.map,
+      ),
     );
   }
   if (remote.state === 'ready') progress({ state: 'ready', off: job.bytes.length, name: remote.name });
   else if (remote.state === 'cancelled') progress({ state: 'cancelled', off: 0 });
-  else throw routeFailure(remote.error || (remote.state === 'expired' ? 10 : 8));
+  else throw failure(remote.error || (remote.state === 'expired' ? 10 : 8));
 }

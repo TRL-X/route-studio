@@ -8,7 +8,7 @@ Open **Advanced connection settings** in a device panel to edit and apply a JSON
 
 | Field                            | Default                                | Meaning                                                                                                                                   |
 | -------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocolVersion`                | `2`, recovery `1`                      | SMP version for every command in this connection. No silent downgrade.                                                                    |
+| `protocolVersion`                | `2`, recovery `1`                      | Application connections require SMP v2. MCUboot recovery has its own protocol setting.                                                    |
 | `serialFraming`                  | `"console"`                            | Console/Base64/CRC or `"raw"` binary SMP; must match firmware.                                                                            |
 | `baudRate`                       | `115200`                               | Serial line rate. Some native CDC implementations ignore it.                                                                              |
 | `dataBits`, `parity`, `stopBits` | `8`, `"none"`, `1`                     | Serial framing. Raw SMP requires eight data bits.                                                                                         |
@@ -62,15 +62,14 @@ There is no automatic transport failover, protocol downgrade, blind mutation ret
 
 MCUboot swap-using-offset can take significantly longer than an ordinary restart. Tune `bootWaitMs` using worst-case physical-device measurements. The upload `off` remains a file offset; physical Flash sector placement belongs to the device firmware.
 
-## Image behavior and v1 route compatibility
+## Image behavior
 
-| Field                 | Default    | Meaning                                                                                                                                                                                                    |
-| --------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxFirmwareBytes`    | `67108864` | Local file limit; does not increase the device slot capacity.                                                                                                                                              |
-| `imageIndex`          | `0`        | Application image selected for normal upload and subsequent state checks. Default zero is omitted from the upload command for compatibility.                                                               |
-| `recoveryUploadImage` | `null`     | Omit target to use MCUboot's default. Only set a numeric target with a verified bootloader mapping. This is not an application slot number.                                                                |
-| `upgradeOnly`         | `false`    | When enabled, include `upgrade: true` on the first upload packet; requires firmware support.                                                                                                               |
-| `activation`          | `"test"`   | Normal **Start update** automatically test-boots; `"upload-only"` stops after verified upload. Explicit **Restart and test** remains available.                                                            |
-| `routeV1Errors`       | `{}`       | Device-defined mapping from v1 numeric `rc` values to custom route group 64 codes. For example, `{ "101": 11 }` maps a documented device code 101 to a stale-catalog error. Do not guess mappings from v2. |
+| Field                 | Default    | Meaning                                                                                                                                         |
+| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxFirmwareBytes`    | `67108864` | Local file limit; does not increase the device slot capacity.                                                                                   |
+| `imageIndex`          | `0`        | Application image selected for normal upload and subsequent state checks. Default zero is omitted from the upload command for compatibility.    |
+| `recoveryUploadImage` | `null`     | Omit target to use MCUboot's default. Only set a numeric target with a verified bootloader mapping. This is not an application slot number.     |
+| `upgradeOnly`         | `false`    | When enabled, include `upgrade: true` on the first upload packet; requires firmware support.                                                    |
+| `activation`          | `"test"`   | Normal **Start update** automatically test-boots; `"upload-only"` stops after verified upload. Explicit **Restart and test** remains available. |
 
 Confirmation remains an explicit user action, or is recognized when the firmware confirms itself. Recovery never test-boots or confirms automatically. Image format and digest validation remain mandatory. Device slot limits, signing policy, enabled commands and Flash layout remain firmware responsibilities; a profile setting cannot add a missing capability.

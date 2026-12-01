@@ -426,8 +426,13 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
             connection={connection}
             lang={lang}
             onOpen={(task) => {
-              if (task === 'routes') openNormalDevicePanel(sendSnapshot ? 'send' : 'routes');
-              else setDevicePanel(task === 'firmware' ? firmwarePanel : 'connection');
+              if (task === 'routes') {
+                const mapping =
+                  device.state.mapName !== undefined ||
+                  !!device.state.mapDraft ||
+                  device.state.busy === 'mapping';
+                openNormalDevicePanel(sendSnapshot && !mapping ? 'send' : 'routes');
+              } else setDevicePanel(task === 'firmware' ? firmwarePanel : 'connection');
             }}
           />
           <span className="coord-system">WGS 84</span>

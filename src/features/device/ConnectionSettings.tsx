@@ -57,11 +57,11 @@ export function ConnectionSettings({
           <Choice
             id={`${id}-protocol`}
             value={state.profile.protocolVersion}
-            disabled={settingsLocked}
+            disabled={settingsLocked || state.mode === 'application'}
             onValueChange={(value) => session.configure({ ...state.profile, protocolVersion: Number(value) })}
             options={[
               { value: 2, label: 'SMP v2' },
-              { value: 1, label: 'SMP v1' },
+              ...(state.mode === 'recovery' ? [{ value: 1, label: 'SMP v1' }] : []),
             ]}
           />
         </Flex>

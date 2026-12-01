@@ -1,17 +1,36 @@
+import { buildMap, type MapResult } from '../workers/route-map';
+import { matchesRte, readDeviceRoute, type RouteDownload } from './route-download';
 import { DeviceError } from './mcumgr';
 import { DeviceConnectionSession } from './connection-session';
 import { transportSupported, type TransportKind } from './config';
-import { RouteClient, routeFailure, type Catalog, type RouteStatus } from './routes';
+import {
+  RouteClient,
+  routeFailure,
+  mapGroup,
+  type DeviceRoute,
+  type Catalog,
+  type RouteStatus,
+} from './routes';
 import { createUpload, terminalUpload, transferRoute, type UploadJob, type UploadProgress } from './upload';
 
+interface MapDraft {
+  route: DeviceRoute;
+  info: { size: number; rev: bigint };
+  result?: MapResult;
+  stage?: 'download' | 'generate';
+  done: number;
+  total: number;
+}
 export interface DeviceSnapshot {
   connected: boolean;
   transport: TransportKind;
   remembered: boolean;
   deviceName: string;
-  busy: 'connecting' | 'refreshing' | 'uploading' | 'deleting' | null;
+  busy: 'connecting' | 'refreshing' | 'uploading' | 'deleting' | 'mapping' | null;
   status?: RouteStatus;
   catalog?: Catalog;
+  mapDraft?: MapDraft;
+  mapName?: string;
   progress?: UploadProgress;
   pending: boolean;
   totalBytes: number;
@@ -39,6 +58,8 @@ export class DeviceSession {
   private readonly ownsConnection: boolean;
   private readonly unsubscribe: () => void;
   private connectionTarget?: string;
+  private download?: RouteDownload;
+  private generation?: AbortController;
   constructor(connectionSession?: DeviceConnectionSession) {
     this.ownsConnection = !connectionSession;
     this.connectionSession = connectionSession ?? new DeviceConnectionSession();
@@ -47,6 +68,8 @@ export class DeviceSession {
       const target = connection.target;
       const changed =
         connection.connected && this.connectionTarget !== undefined && target !== this.connectionTarget;
+      if (changed) this.download = undefined;
+      if (!connection.connected || changed) this.generation?.abort();
       if (connection.connected) this.connectionTarget = target;
       this.update({
         connected: connection.connected && connection.mode === 'application',
@@ -55,6 +78,8 @@ export class DeviceSession {
         deviceName: connection.deviceName,
         ...(!connection.connected && { status: undefined, catalog: undefined }),
         ...(changed && {
+          mapDraft: undefined,
+          mapName: undefined,
           progress: undefined,
           transferBytes: undefined,
           completedId: undefined,
@@ -112,6 +137,7 @@ export class DeviceSession {
   cancelConnection = () => this.connectionSession.cancelConnection();
   disconnect = () => this.connectionSession.disconnect();
   dispose = () => {
+    this.generation?.abort();
     this.unsubscribe();
     this.connectionSession.release('routes');
     if (this.ownsConnection) this.connectionSession.dispose();
@@ -123,7 +149,17 @@ export class DeviceSession {
     this.update({ status, catalog: undefined });
     if (status.storage !== 'ready') throw routeFailure(status.error || 12);
     const catalog = await client.list();
-    this.update({ catalog });
+    const selected = this.state.mapDraft?.route;
+    const entry = selected && catalog.items.find((item) => item.id === selected.id);
+    this.update({
+      catalog,
+      ...(selected &&
+        (!entry ||
+          entry.crc !== selected.crc ||
+          entry.size !== selected.size ||
+          entry.state !== 'ready' ||
+          entry.inUse) && { mapDraft: undefined }),
+    });
   }
   refresh = () => this.run('refreshing', () => this.readCatalog());
   delete = (id: number, rev: bigint) =>
@@ -140,12 +176,121 @@ export class DeviceSession {
       }
       await this.readCatalog();
     });
+  selectMap = (route: DeviceRoute) =>
+    this.run('mapping', async () => {
+      if (this.job || route.inUse || route.state !== 'ready') return;
+      this.update({ mapDraft: undefined, mapName: undefined, progress: undefined });
+      const info = await this.client().mapInfo(route.id);
+      this.update({ mapDraft: { route, info, done: 0, total: 0 } });
+    });
+  closeMap = () => {
+    this.generation?.abort();
+    this.update({ mapDraft: undefined });
+  };
+  private async currentRoute(client: RouteClient, route: DeviceRoute) {
+    const catalog = await client.list();
+    this.update({ catalog });
+    const found = catalog.items.find((item) => item.id === route.id);
+    if (
+      !found ||
+      found.state !== 'ready' ||
+      found.size !== route.size ||
+      found.crc !== route.crc ||
+      found.inUse
+    ) {
+      this.update({ mapDraft: undefined });
+      throw routeFailure(found?.inUse ? 4 : 11);
+    }
+    return found;
+  }
+  generateMap = () =>
+    this.run('mapping', async () => {
+      const draft = this.state.mapDraft;
+      if (!draft || this.job || !this.state.connected) return;
+      const controller = new AbortController();
+      this.generation = controller;
+      const signal = controller.signal;
+      const update = (values: Partial<MapDraft>) => {
+        signal.throwIfAborted();
+        this.update({ mapDraft: { ...this.state.mapDraft!, ...values } });
+      };
+      try {
+        update({ result: undefined, stage: 'download', done: 0, total: draft.route.size });
+        const client = this.client(),
+          route = await this.currentRoute(client, draft.route);
+        const limits = await client.mapStatus();
+        if (limits.storage !== 'ready') throw new DeviceError('device', mapGroup, limits.error || 12);
+        const info = await client.mapInfo(route.id);
+        update({ info });
+        let bytes = this.state.transferBytes;
+        if (!matchesRte(bytes, route)) {
+          if (
+            route.size < 18 ||
+            route.size > (this.state.status?.maxFileSize ?? 0) ||
+            route.size > 64 * 1024 * 1024
+          )
+            throw routeFailure(6);
+          if (
+            !this.download ||
+            this.download.route.id !== route.id ||
+            this.download.route.size !== route.size ||
+            this.download.route.crc !== route.crc
+          ) {
+            this.download = { route, bytes: new Uint8Array(route.size), off: 0 };
+          } else this.download.route = route;
+          bytes = await readDeviceRoute(client, this.download, signal, (done) => update({ done }));
+        }
+        update({ stage: 'generate', done: 0, total: 0 });
+        const result = await buildMap(
+          { rte: bytes, crc: route.crc, limit: limits.maxFileSize },
+          signal,
+          (done, total) => update({ done, total }),
+        );
+        update({ result, stage: undefined });
+      } finally {
+        this.generation = undefined;
+        if (this.state.mapDraft) this.update({ mapDraft: { ...this.state.mapDraft, stage: undefined } });
+      }
+    });
+  installMap = () =>
+    this.run('uploading', async () => {
+      const draft = this.state.mapDraft;
+      if (!draft?.result || this.job || !this.state.connected) return;
+      const client = this.client(),
+        route = await this.currentRoute(client, draft.route);
+      const status = await client.mapStatus();
+      if (status.storage !== 'ready') throw new DeviceError('device', mapGroup, status.error || 12);
+      const info = await client.mapInfo(route.id);
+      if (info.rev !== draft.info.rev || info.size !== draft.info.size) {
+        this.update({ mapDraft: { ...draft, info } });
+        throw routeFailure(11);
+      }
+      const bytes = draft.result.bytes;
+      if (bytes.length <= 24 || bytes.length > status.maxFileSize)
+        throw new DeviceError('device', mapGroup, 6);
+      const reserve = Math.max(4096, client.profile.routeReserveBytes);
+      if (status.freeBytes + BigInt(info.size) < BigInt(bytes.length + reserve))
+        throw new DeviceError('device', mapGroup, 5);
+      this.job = { ...createUpload(bytes), map: route, replaced: info };
+      this.update({
+        pending: true,
+        mapName: route.name,
+        mapDraft: undefined,
+        transferBytes: undefined,
+        completedId: undefined,
+        progress: undefined,
+        totalBytes: bytes.length,
+      });
+      await this.upload();
+    });
   send = (bytes: Uint8Array) =>
     this.run(this.state.connected ? 'uploading' : 'connecting', async () => {
       if (this.job) return;
       // Freeze before the first await; exported bytes may be regenerated by the UI.
       const job = createUpload(bytes);
       this.update({
+        mapName: undefined,
+        mapDraft: undefined,
         transferBytes: job.bytes,
         completedId: undefined,
         progress: undefined,
@@ -163,6 +308,7 @@ export class DeviceSession {
         BigInt(bytes.length) + BigInt(this.connectionSession.snapshot().profile.routeReserveBytes)
       )
         throw routeFailure(5);
+      job.previousIds = new Set((await this.client().list()).items.map((item) => item.id));
       this.job = job;
       this.update({ pending: true, progress: undefined, totalBytes: job.bytes.length });
       await this.upload();
@@ -186,6 +332,7 @@ export class DeviceSession {
     this.update({
       pending: false,
       progress: undefined,
+      mapName: undefined,
       transferBytes: undefined,
       totalBytes: 0,
       completedId: undefined,
@@ -213,7 +360,7 @@ export class DeviceSession {
         this.update({
           pending: false,
           cancelling: false,
-          completedId: job.remote!.state === 'ready' ? job.uploadId : undefined,
+          completedId: job.remote!.state === 'ready' ? job.remote!.routeId : undefined,
           ...(!['ready', 'cancelled'].includes(job.remote!.state) && { progress: undefined }),
         });
       }
