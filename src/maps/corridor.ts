@@ -3,7 +3,10 @@ export type XY = [number, number];
 export type Box = [west: number, south: number, east: number, north: number];
 type Interval = [number, number];
 export const gridE7 = 30000;
-export const radius = 300;
+export const mapRadius = { min: 100, default: 300, max: 1000 } as const;
+export function validRadius(value: number) {
+  return Number.isInteger(value) && value >= mapRadius.min && value <= mapRadius.max;
+}
 const step = gridE7 / 1e7;
 export const metresPerDegree = 111195.08;
 export const mercatorLimit = 85.0511287798066;
@@ -65,8 +68,12 @@ export const boundsOf = (a: XY, b: XY): Box => [
 ];
 export class Corridor {
   readonly cells = new Map<number, Cell>();
-  constructor(route: XY[], cover?: (bounds: Box) => void) {
-    if (route.length < 2) throw new CorridorError('mapGeometry');
+  constructor(
+    route: XY[],
+    readonly radius: number = mapRadius.default,
+    cover?: (bounds: Box) => void,
+  ) {
+    if (!validRadius(radius) || route.length < 2) throw new CorridorError('mapGeometry');
     const dy = radius / metresPerDegree;
     if (
       route.some(
@@ -119,7 +126,7 @@ export class Corridor {
 
 // A leg's buffer consists of a rectangle and its two round ends. Merge all
 // overlapping intervals so switchbacks and retraced routes never duplicate roads.
-export function insideCorridor(a: XY, b: XY, cell: Cell): Interval[] {
+export function insideCorridor(a: XY, b: XY, cell: Cell, radius: number): Interval[] {
   const ranges: Interval[] = [];
   for (const leg of cell.legs) {
     const project = (p: XY): XY => {

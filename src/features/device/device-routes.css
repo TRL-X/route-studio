@@ -25,11 +25,36 @@
   margin: 0;
 }
 
+.route-map-radius {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+.route-map-radius input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent-9);
+}
+.route-map-view {
+  position: relative;
+}
 .route-map-preview {
   display: block;
   width: 100%;
-  max-height: 220px;
-  object-fit: contain;
+  aspect-ratio: 3 / 1;
+  touch-action: none;
+  cursor: grab;
   background: #f3f5f4;
   border-radius: var(--radius-2);
+}
+.route-map-preview:active {
+  cursor: grabbing;
+}
+.route-map-navigation {
+  position: absolute;
+  right: var(--space-2);
+  top: var(--space-2);
 }

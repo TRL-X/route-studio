@@ -80,7 +80,7 @@ export class MapPack {
           return [Math.round(lon * 1e7) - west, Math.round(lat * 1e7) - south];
         };
         let line = previous.get(cell);
-        for (const [lo, hi] of insideCorridor(start, end, cell)) {
+        for (const [lo, hi] of insideCorridor(start, end, cell, this.corridor.radius)) {
           const from = vertex(lo),
             to = vertex(hi);
           if (from[0] === to[0] && from[1] === to[1]) continue;

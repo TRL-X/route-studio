@@ -1,5 +1,6 @@
 import { Button, Callout, Flex, Link, Progress, Text } from '@radix-ui/themes';
-import { useEffect, useState } from 'react';
+import { mapRadius } from '../../maps/corridor';
+import { RouteMapPreview } from './RouteMapPreview';
 import type { Lang } from '../../i18n';
 import { deviceStrings } from './deviceStrings';
 import type { DeviceControls } from './useDeviceRoutes';
@@ -8,17 +9,6 @@ export function RouteMapPanel({ device, lang }: { device: DeviceControls; lang: 
   const { state, session } = device,
     t = deviceStrings[lang],
     draft = state.mapDraft;
-  const image = draft?.result?.image;
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    if (!image) {
-      setUrl('');
-      return;
-    }
-    const objectUrl = URL.createObjectURL(image);
-    setUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [image]);
   if (!draft) return null;
   const kib = (bytes: number) => (bytes / 1024).toLocaleString(lang, { maximumFractionDigits: 1 });
   const working = !!draft.stage;
@@ -30,9 +20,38 @@ export function RouteMapPanel({ device, lang }: { device: DeviceControls; lang: 
       <Text size="2">
         {draft.info.size ? t.mapInstalled.replace('{size}', kib(draft.info.size)) : t.noMap}
       </Text>
-      <Text size="2" color="gray">
-        {t.mapCoverageHelp}
-      </Text>
+      <label className="route-map-radius">
+        <Text size="2">{t.mapRadius}</Text>
+        <Text size="2" weight="medium">
+          {draft.radius} m
+        </Text>
+        <input
+          type="range"
+          min={mapRadius.min}
+          max={mapRadius.max}
+          step={1}
+          value={draft.radius}
+          disabled={!state.connected || state.busy === 'uploading'}
+          aria-label={t.mapRadius}
+          aria-valuetext={draft.radius + ' m'}
+          onChange={(e) => session.setMapRadius(e.currentTarget.valueAsNumber)}
+        />
+        <Text size="1" color="gray">
+          {mapRadius.min} m
+        </Text>
+        <Text size="1" color="gray" align="right">
+          {mapRadius.max} m
+        </Text>
+      </label>
+      {draft.preview && (
+        <RouteMapPreview
+          key={draft.route.id}
+          preview={draft.preview}
+          roads={draft.roads}
+          radius={draft.radius}
+          lang={lang}
+        />
+      )}
       {working && (
         <Text size="2" role="status">
           {status}
@@ -41,11 +60,12 @@ export function RouteMapPanel({ device, lang }: { device: DeviceControls; lang: 
       {working && draft.total > 0 && (
         <Progress aria-label={status} value={(draft.done / draft.total) * 100} />
       )}
-      {draft.result && (
+      {draft.preview && (
         <>
-          {url && <img className="route-map-preview" src={url} alt={t.mapAlt} />}
           <Flex justify="between" gap="2" wrap="wrap">
-            <Text size="2">{t.mapPackage.replace('{size}', kib(draft.result.bytes.length))}</Text>
+            <Text size="2" role="status">
+              {draft.result && t.mapPackage.replace('{size}', kib(draft.result.bytes.length))}
+            </Text>
             <Text size="1" color="gray">
               <Link href="https://openfreemap.org/" target="_blank" rel="noreferrer">
                 OpenFreeMap
@@ -68,21 +88,28 @@ export function RouteMapPanel({ device, lang }: { device: DeviceControls; lang: 
         </>
       )}
       <Flex gap="2" wrap="wrap">
-        {!working &&
-          (draft.result ? (
-            <Button
-              color={draft.info.size ? 'amber' : 'blue'}
-              disabled={!!state.busy || !state.connected}
-              onClick={() => void session.installMap()}
-            >
-              {draft.info.size ? t.mapReplace : t.mapInstall}
-            </Button>
-          ) : (
-            <Button disabled={!!state.busy || !state.connected} onClick={() => void session.generateMap()}>
-              {t.mapGenerate}
-            </Button>
-          ))}
-        <Button variant="soft" color="gray" disabled={!!state.busy && !working} onClick={session.closeMap}>
+        <Button
+          color={draft.info.size ? 'amber' : 'blue'}
+          disabled={!draft.result || !!state.busy || !state.connected}
+          onClick={() => void session.installMap()}
+        >
+          {draft.info.size ? t.mapReplace : t.mapInstall}
+        </Button>
+        {!working && !draft.result && (
+          <Button
+            variant="surface"
+            disabled={!!state.busy || !state.connected}
+            onClick={() => void session.retryMap()}
+          >
+            {t.mapRetry}
+          </Button>
+        )}
+        <Button
+          variant="soft"
+          color="gray"
+          disabled={!!state.busy && state.busy !== 'mapping'}
+          onClick={session.closeMap}
+        >
           {working ? t.mapCancel : t.mapBack}
         </Button>
       </Flex>
