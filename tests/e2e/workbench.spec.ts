@@ -188,7 +188,7 @@ test('navigates command menus, outline rows and property groups from the keyboar
 });
 
 for (const commitBeforeClose of [false, true]) {
-  test(`menu exit preserves date input focus after editing${commitBeforeClose ? ' and committing' : ''}`, async ({
+  test(`menu exit preserves route name focus after editing${commitBeforeClose ? ' and committing' : ''}`, async ({
     page,
   }) => {
     await page.goto('/');
@@ -196,8 +196,7 @@ for (const commitBeforeClose of [false, true]) {
     await page.addStyleTag({
       content: '.rt-DropdownMenuContent[data-state="closed"] { animation-duration: 1s !important; }',
     });
-    await page.locator('.magnetic-properties summary').click();
-    const date = page.getByLabel('Reference date (UTC)');
+    const name = page.getByRole('textbox', { name: 'Name', exact: true });
     const trigger = page.getByRole('button', { name: 'Menu', exact: true });
     await trigger.click();
     await page.getByRole('menuitem', { name: 'Route', exact: true }).click();
@@ -213,16 +212,15 @@ for (const commitBeforeClose of [false, true]) {
         }),
     );
     await page.getByRole('menuitem', { name: 'Route properties', exact: true }).click();
-    await date.fill('2026-11-03');
-    if (commitBeforeClose) await date.press('Enter');
+    await name.fill('Edited route');
+    if (commitBeforeClose) await name.press('Enter');
     await restored;
     if (!commitBeforeClose) {
-      await expect(date).toBeFocused();
-      await date.press('Enter');
+      await expect(name).toBeFocused();
+      await name.press('Enter');
     }
     await expect(trigger).not.toBeFocused();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await page.locator('.magnetic-properties summary').click();
-    await expect(date).toBeHidden();
+    await expect(name).toHaveValue('Edited route');
   });
 }

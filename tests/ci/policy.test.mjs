@@ -12,7 +12,7 @@ test('renderer, web tests and documentation use Linux desktop validation', () =>
     requiresDesktopPackages([
       'src/app/Editor.tsx',
       'tests/e2e/editor.spec.ts',
-      'tests/services/declination.test.ts',
+      'tests/services/copernicus.test.ts',
       'README.md',
     ]),
     false,

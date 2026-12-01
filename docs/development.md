@@ -24,7 +24,7 @@ npx install-electron --no
 npm run desktop:dev
 ```
 
-React changes reload automatically. Restart after changing `electron/` files. The installed app bundles the editor and works offline for local editing and conversion; maps, terrain and magnetic lookup require internet access.
+React changes reload automatically. Restart after changing `electron/` files. The installed app bundles the editor and works offline for local editing and conversion; online maps and terrain require internet access.
 
 ## Custom maps
 
@@ -47,9 +47,9 @@ npm run test:desktop
 
 | Location                       | Coverage                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------ |
-| `tests/domain/`                | Geometry, elevation, resampling, terrain comparison and magnetic declination.  |
+| `tests/domain/`                | Geometry, elevation, resampling, terrain comparison and station editing.       |
 | `tests/files/`, `tests/rte/`   | Project persistence, file conversion, format limits and RTE reference vectors. |
-| `tests/services/`              | Magnetic lookup and terrain sampling/online tile clients.                      |
+| `tests/services/`              | Terrain sampling and online tile clients.                                      |
 | `tests/device/`, `tests/maps/` | Device protocol/session behavior and basemap settings.                         |
 | `tests/desktop/*.test.ts`      | Desktop security, update logic and release validation through Vitest.          |
 | `tests/ci/*.test.mjs`          | CI selection, merge gates and macOS signature verification through Node tests. |

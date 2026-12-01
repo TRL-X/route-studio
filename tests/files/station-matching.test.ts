@@ -49,7 +49,7 @@ describe('imported endpoint landmarks', () => {
         [0.0007, 0],
       ],
     );
-    const exported = readRte(writeRte({ ...doc, declination: { mode: 'omit' } }));
+    const exported = readRte(writeRte(doc));
     expect(exported.stations).toMatchObject([
       {
         kind: 'start',

@@ -26,7 +26,6 @@ function route(points: number[][]): RouteDocument {
     elevation: [],
     stations: [],
     elevationReference: 1,
-    declination: { mode: 'omit' },
   };
 }
 const at = (i: number, fraction = 0) => ({ vertexId: 'v' + i, fraction });
@@ -163,7 +162,14 @@ describe('route resampling', () => {
         anchor: null,
         location: { lat: 3, lon: 4 },
       },
-      { id: 'f', name: 'Finish', kind: 'finish', boundary: true, anchor: at(4) },
+      {
+        id: 'f',
+        name: 'Finish',
+        kind: 'finish',
+        boundary: true,
+        anchor: at(4),
+        plannedArrivalElapsedS: 1800,
+      },
     ];
     doc.elevation = [at(0), at(1), at(1, 0.4), at(1, 0.4), at(2, 0.5), at(3), at(4)].map((anchor, i) => ({
       anchor,
@@ -172,18 +178,12 @@ describe('route resampling', () => {
     doc.rte = {
       distanceDm: [0, 100, 200, 1000, 2000],
       indexBlockSizes: [5],
-      magneticDeclination: {
-        declinationCdeg: 5,
-        referenceLatE7: 0,
-        referenceLonE7: 0,
-        referenceDate: '2026-01-01',
-      },
     };
     const result = checkShape(doc);
     const next = result.document;
     expect(next.elevation.map((s) => s.height)).toEqual(doc.elevation.map((s) => s.height));
     expect(next.elevationReference).toBe(doc.elevationReference);
-    expect(next.rte).toEqual({ magneticDeclination: doc.rte.magneticDeclination });
+    expect(next.rte).toBeUndefined();
     for (const [i, station] of next.stations.entries()) {
       expect({ ...station, anchor: null }).toEqual({ ...doc.stations[i], anchor: null });
       if (station.anchor)

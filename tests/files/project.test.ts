@@ -12,7 +12,9 @@ const doc: RouteDocument = {
     { id: 'v1', lat: 10.5, lon: 20.5 },
   ],
   elevation: [{ anchor: { vertexId: 'v0', fraction: 0.25 }, height: null }],
-  stations: [{ id: 's', name: '', kind: 'cp', boundary: true, anchor: null }],
+  stations: [
+    { id: 's', name: '', kind: 'cp', boundary: true, anchor: null, plannedArrivalElapsedS: 4294967295 },
+  ],
   rte: { distanceDm: [0, 5000], indexBlockSizes: [2] },
 };
 
@@ -21,36 +23,28 @@ describe('versioned route projects', () => {
     expect(loadProject(saveProject(doc))).toEqual(doc);
     expect(loadProject(saveProject(emptyRoute()))).toEqual(emptyRoute());
   });
-  it.each([
-    { mode: 'unexpected' },
-    { mode: 'manual', degrees: '0' },
-    { mode: 'auto', source: 'BGS WMM2025', date: '2026-11-03', result: {} },
-    {
-      mode: 'auto',
-      source: 'BGS WMM2025',
-      date: '2026-11-03',
-      result: {
-        declinationCdeg: 0,
-        referenceLatE7: 0,
-        referenceLonE7: 0,
-        referenceDate: '2026-11-01',
-      },
-    },
-  ])('rejects invalid saved declination settings', (settings) => {
+  it.each([0, -1, 1.5, 4294967296, null, '900'])('rejects invalid saved arrival %j', (value) => {
     const file = JSON.parse(saveProject(doc));
-    file.document.declination = settings;
+    file.document.stations[0].plannedArrivalElapsedS = value;
     expect(() => loadProject(JSON.stringify(file))).toThrowError(
       expect.objectContaining({ code: 'invalid-project' }),
     );
   });
   it('distinguishes unsupported project versions from malformed data', () => {
     const file = JSON.parse(saveProject(doc));
-    expect(() => loadProject(JSON.stringify({ ...file, version: 2 }))).toThrowError(
+    expect(() => loadProject(JSON.stringify({ ...file, version: 1 }))).toThrowError(
       expect.objectContaining({ code: 'project-version' }),
     );
+    expect(file.version).toBe(2);
     expect(() => loadProject('{')).toThrowError(expect.objectContaining({ code: 'invalid-project' }));
   });
   it.each([
+    (value: RouteDocument) => {
+      value.stations[0].boundary = false;
+    },
+    (value: RouteDocument) => {
+      value.stations[0].kind = 'start';
+    },
     (value: RouteDocument) => {
       value.vertices[0].lon = 190;
     },
@@ -76,31 +70,39 @@ describe('versioned route projects', () => {
 });
 
 describe('browser draft recovery', () => {
-  it('recovers the last committed edit even for overlapping writes', async () => {
-    expect(await loadDraft()).toBeNull();
-    const latest = { doc: { ...doc, name: 'Latest' }, backedUp: false };
-    await Promise.all([saveDraft({ doc, backedUp: true }), saveDraft(latest)]);
-    expect(await loadDraft()).toEqual(latest);
-    await saveDraft({ ...latest, backedUp: true });
-    expect(await loadDraft()).toEqual({ ...latest, backedUp: true });
-  });
-
-  it('recovers an older draft without assuming that a project file was saved', async () => {
-    await new Promise<void>((resolve, reject) => {
+  it('keeps the v1 draft separate and recovers the last committed v2 edit', async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open('route-studio', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('drafts');
       open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const db = open.result;
-        const transaction = db.transaction('drafts', 'readwrite');
-        transaction.objectStore('drafts').put(saveProject(doc), 'current');
-        transaction.onabort = () => reject(transaction.error);
-        transaction.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-      };
+      open.onsuccess = () => resolve(open.result);
     });
-    expect(await loadDraft()).toEqual({ doc, backedUp: false });
+    const oldDraft = {
+      project: JSON.stringify({ format: 'route-studio', version: 1, document: emptyRoute() }),
+      backedUp: false,
+    };
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction('drafts', 'readwrite');
+        transaction.objectStore('drafts').put(oldDraft, 'current');
+        transaction.onabort = () => reject(transaction.error);
+        transaction.oncomplete = () => resolve();
+      });
+      expect(await loadDraft()).toBeNull();
+      const latest = { doc: { ...doc, name: 'Latest' }, backedUp: false };
+      await Promise.all([saveDraft({ doc, backedUp: true }), saveDraft(latest)]);
+      expect(await loadDraft()).toEqual(latest);
+      await saveDraft({ ...latest, backedUp: true });
+      expect(await loadDraft()).toEqual({ ...latest, backedUp: true });
+
+      const old = await new Promise<unknown>((resolve, reject) => {
+        const request = db.transaction('drafts').objectStore('drafts').get('current');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      expect(old).toEqual(oldDraft);
+    } finally {
+      db.close();
+    }
   });
 });

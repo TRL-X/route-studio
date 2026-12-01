@@ -6,13 +6,8 @@ import { setPreference } from '../preferences';
 import { loadProject } from '../../src/files/project';
 import { prepareRte, readRte } from '../../src/rte';
 
-import { open, download, openExport, openRidge, disableExportProcessing, setSurveyDate } from './files';
-import { bgsRequests, answerBgs } from './bgs';
+import { open, download, openExport, openRidge, disableExportProcessing } from './files';
 import { dismissImportElevation } from './elevation';
-
-test.beforeEach(async ({ page }) => {
-  await page.route(bgsRequests, (route) => answerBgs(route));
-});
 
 const gpx = `<gpx version="1.1">
   <wpt lat="30.011" lon="105.01"><name>Water</name></wpt>
@@ -35,7 +30,6 @@ test('desktop editor switches languages and retains the preference', async ({ pa
 test('imports, edits, undoes, recovers a draft and downloads project and device files', async ({ page }) => {
   await page.goto('/');
   await open(page, 'ridge.gpx', Buffer.from(gpx));
-  await setSurveyDate(page);
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   await expect(name).toHaveValue('North ridge');
   await name.fill('Ridge checkpoint');
@@ -165,7 +159,6 @@ test('incomplete elevation can be saved to a project and corrected before RTE do
   await expect(name).toHaveValue('North ridge');
   const project = await download(page, 'Save project');
   expect(loadProject(project.bytes.toString('utf8')).elevation[1].height).toBeNull();
-  await setSurveyDate(page);
   await openExport(page);
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Download RTE' })).toBeDisabled();
@@ -199,7 +192,6 @@ test('opens a selected KML line with altitude values enabled by default', async 
   await expect(useAltitude).toBeChecked();
   await dialog.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Long loop', exact: true })).toBeVisible();
-  await setSurveyDate(page);
   const device = await download(page, 'Download RTE');
   const { elevation } = readRte(device.bytes);
   expect(elevation[0].height).toBe(200);
@@ -217,7 +209,6 @@ test('fills gaps in one edit and resolves device-distance collisions in the prev
   await page.goto('/');
   await open(page, 'close.gpx', Buffer.from(source));
   await dismissImportElevation(page);
-  await setSurveyDate(page);
   await page.getByRole('button', { name: 'Elevation tools…', exact: true }).click();
   const fill = page.getByRole('button', { name: 'Fill elevation gaps', exact: true });
   await fill.click();

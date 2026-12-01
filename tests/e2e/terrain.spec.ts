@@ -4,8 +4,7 @@ import { loadProject } from '../../src/files/project';
 import copy from '../../src/i18n/en.repair.json' with { type: 'json' };
 import workflow from '../../src/i18n/en.workflow.json' with { type: 'json' };
 import { readRte } from '../../src/rte';
-import { answerBgs, bgsRequests } from './bgs';
-import { disableExportProcessing, download, open, setSurveyDate } from './files';
+import { disableExportProcessing, download, open } from './files';
 import { openElevationTools } from './elevation';
 import { mockOnlineTerrain } from './fixtures/online-terrain';
 
@@ -21,7 +20,6 @@ test('a route with no heights requires choosing online replacement, can retry, a
   context,
 }) => {
   await mockOnlineTerrain(context, { failFirstLookup: true });
-  await page.route(bgsRequests, (route) => answerBgs(route));
   await page.goto('/');
   await open(page, 'polar.gpx', Buffer.from(source));
   const guidance = page.getByRole('dialog', { name: workflow.importElevationTitle });
@@ -47,7 +45,6 @@ test('a route with no heights requires choosing online replacement, can retry, a
   const draft = loadProject((await download(page, t.save)).bytes.toString('utf8'));
   expect(draft.elevation.map((s) => s.height)).toEqual([null, null, null]);
   await page.getByRole('button', { name: t.redo, exact: true }).click();
-  await setSurveyDate(page);
   await disableExportProcessing(page);
   const device = readRte((await download(page, 'Download RTE')).bytes);
   expect(device.elevation.map((s) => s.height)).toEqual([0, 50, -13.5]);

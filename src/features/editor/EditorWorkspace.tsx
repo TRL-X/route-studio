@@ -15,7 +15,6 @@ import type { BasemapPreferences } from '../../maps/basemap';
 import type { ColorScheme } from '../../ui/theme';
 import { MapView } from '../../views/MapView';
 import { ProfileView } from '../../views/ProfileView';
-import type { LookupState } from '../declination/useDeclinationLookup';
 import { Inspector } from './Inspector';
 import { ProfilePanel } from './ProfilePanel';
 import { RouteOutline } from './RouteOutline';
@@ -38,9 +37,6 @@ interface Props {
   profileCollapsed: boolean;
   onProfileCollapsedChange: (collapsed: boolean) => void;
   onElevationTools: () => void;
-  lookup: LookupState;
-  magneticExpanded: boolean;
-  onMagneticExpanded: (expanded: boolean) => void;
   issue: (Localized & { target?: Selection }) | null;
   change: (next: RouteDocument) => void;
   onStatus: (text: string) => void;
@@ -61,9 +57,6 @@ export function EditorWorkspace({
   profileCollapsed,
   onProfileCollapsedChange,
   onElevationTools,
-  lookup,
-  magneticExpanded,
-  onMagneticExpanded,
   issue,
   change,
   onStatus,
@@ -270,10 +263,6 @@ export function EditorWorkspace({
         </ProfilePanel>
       </main>
       <Inspector
-        lang={lang}
-        lookup={lookup}
-        magneticExpanded={magneticExpanded}
-        onMagneticExpanded={onMagneticExpanded}
         onDelete={deleteSelected}
         canDelete={canDelete}
         doc={doc}

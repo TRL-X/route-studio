@@ -1,4 +1,3 @@
-import { midpointReference, sameReference } from './declination';
 import {
   anchorPoint,
   distanceMeters,
@@ -10,21 +9,7 @@ import {
 } from './model';
 
 export function geometryChanged(doc: RouteDocument): RouteDocument {
-  if (doc.rte) {
-    const rte = { ...doc.rte };
-    delete rte.distanceDm;
-    delete rte.indexBlockSizes;
-    doc = { ...doc, rte };
-  }
-  const settings = doc.declination;
-  if (
-    settings?.mode === 'auto' &&
-    settings.result &&
-    !sameReference(settings.result, midpointReference(doc, settings.date))
-  ) {
-    return { ...doc, declination: { ...settings, result: undefined } };
-  }
-  return doc;
+  return doc.rte ? { ...doc, rte: undefined } : doc;
 }
 
 export function moveVertex(doc: RouteDocument, id: string, point: Point) {
@@ -103,5 +88,11 @@ export function deleteVertex(doc: RouteDocument, id: string) {
 }
 
 export function updateStation(doc: RouteDocument, id: string, patch: Partial<Station>) {
-  return { ...doc, stations: doc.stations.map((s) => (s.id === id ? { ...s, ...patch } : s)) };
+  const stations = doc.stations.map((station) => {
+    if (station.id !== id) return station;
+    const next = { ...station, ...patch };
+    if (!next.boundary || next.kind === 'start') delete next.plannedArrivalElapsedS;
+    return next;
+  });
+  return { ...doc, stations };
 }

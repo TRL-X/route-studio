@@ -1,5 +1,5 @@
 import { msg } from './messages';
-import { check, integer, UINT, INT_MIN, INT_MAX, LAT, LON } from './check';
+import { type RteTarget, check, integer, UINT, INT_MIN, INT_MAX, LAT, LON } from './check';
 import type { Event, Metadata, Stage } from './meta';
 import { viewOf } from './wire';
 
@@ -81,12 +81,17 @@ export function summarize(events: Event[], profile: Elevation[]): Stage[] {
       high = Math.max(high, height);
     }
     check(profile[index][0] === to.distance, msg('record.missingBoundaryElevation'));
-    stages.push([from.id, to.id, low, high]);
+    stages.push({ from: from.id, to: to.id, min: low, max: high });
   }
   return stages;
 }
 
-export function verifyRoute(meta: Metadata, geom: Geometry[], elev: Elevation[]) {
+export function verifyRoute(
+  meta: Metadata,
+  geom: Geometry[],
+  elev: Elevation[],
+  targetForEnd?: (id: number) => RteTarget,
+) {
   check(geom.length >= 2 && elev.length >= 2, msg('record.nodesRequired'));
   check(
     geom[0][2] === 0 && elev[0][0] === 0 && geom.at(-1)![2] === meta.total && elev.at(-1)![0] === meta.total,
@@ -138,7 +143,22 @@ export function verifyRoute(meta: Metadata, geom: Geometry[], elev: Elevation[])
       );
   }
   const stages = summarize(events, elev);
-  check(sameRows(stages, meta.stages), msg('record.stageSummaryMismatch'));
+  check(stages.length === meta.stages.length, msg('record.stageSummaryMismatch'));
+  let previousArrival = 0;
+  for (const [i, { from, to, min, max, plannedArrivalElapsedS }] of meta.stages.entries()) {
+    const expected = stages[i];
+    check(
+      from === expected.from && to === expected.to && min === expected.min && max === expected.max,
+      msg('record.stageSummaryMismatch'),
+    );
+    if (plannedArrivalElapsedS === undefined) continue;
+    check(
+      plannedArrivalElapsedS > previousArrival,
+      msg('record.arrivalOrder', { number: i + 1 }),
+      targetForEnd?.(to),
+    );
+    previousArrival = plannedArrivalElapsedS;
+  }
 }
 
 export const sameRows = (a: number[][], b: number[][]) =>

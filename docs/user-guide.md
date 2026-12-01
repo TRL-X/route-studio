@@ -9,10 +9,16 @@ Edit routes, preserve work in project files, and send routes to a TRL-X device. 
 1. Open a file with the toolbar's **Open…** button or **Menu → File → Open…**, drop a file, or choose **Menu → File → New route**. For files containing multiple tracks or sessions, select a route to edit.
 2. Use the editing tools or **Menu → Edit** to append, insert or drag route points. Add stations on the route, choosing the intended pass when a route visits the same location more than once. A station's route distance and landmark coordinates can be edited independently.
 3. Imports with missing elevations prompt you to fill short gaps or preview a full online replacement. Gaps up to 1,000 m can be interpolated from existing heights; longer gaps or a missing profile need terrain data. Choose **Later** to keep editing, then return via **Elevation tools…** in the profile or **Menu → Route**. Online requests start only when you choose the online preview; review it before **Replace all elevations**. Both edits can be undone.
-4. Use **Menu → File → Save project** or **Ctrl/⌘ + S** to save a `.routeproj` and preserve unfinished edits, missing heights, station settings and magnetic data. Recovery drafts are saved locally. If the editor has no record of a saved project copy for a recovered draft, it asks before replacing the draft with a new or opened route. In the desktop app, you can save the project and continue in one step. In a browser, check that the project download finished before choosing **Continue**.
+4. Use **Menu → File → Save project** or **Ctrl/⌘ + S** to save a `.routeproj` and preserve unfinished edits, missing heights, station settings and planned arrivals. Recovery drafts are saved locally. If the editor has no record of a saved project copy for a recovered draft, it asks before replacing the draft with a new or opened route. In the desktop app, you can save the project and continue in one step. In a browser, check that the project download finished before choosing **Continue**.
 5. Open **Export…**, select RTE, GPX, KML or FIT, then resolve blocking issues and review the output before downloading. RTE processing defaults to 10 m elevation spacing, 2 m geometry tolerance and 10 m smoothing; these settings affect the export, not the project.
 
 The toolbar keeps **Menu**, **Undo**, **Redo**, the route name, **Open…** and **Export…** close to the editor. **Menu** groups file operations, editing, route tools and view options, followed by **Device** and **Settings…**. The **View** menu shows whether the elevation profile is visible. Device actions are available through the **Device** submenu.
+
+### Planned stage arrivals
+
+Select the finish or another station marked **Stage boundary** and enter **Planned arrival (from start)** in hours, minutes and seconds. For example, `26:15:00` means arrival 26 hours and 15 minutes after departure, including stops along the way. Leave any stage blank to omit its target. Each filled target must be later than the previous filled target in route order.
+
+Moving a station keeps its target. Removing its boundary status or changing it to the start clears the target. Undo restores the edit. If a move puts the targets out of order, use **Show in inspector** in the RTE export dialog to locate the station.
 
 ### Open from the file manager
 
@@ -54,10 +60,6 @@ For build-time map style overrides, see [custom maps](development.md#custom-maps
 ### Terrain
 
 The [Planetary Computer GLO-30 collection](https://planetarycomputer.microsoft.com/dataset/cop-dem-glo-30) supplies EGM2008 surface heights. Tile requests reveal the route's area. Nearest-grid sampling may include treetops or terrain above tunnels; review before replacement. [Copernicus attribution](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM).
-
-### Magnetic declination
-
-Edit this in the inspector through **Menu → Route → Route properties**. Automatic lookup sends the route's distance midpoint and selected UTC date to BGS WMM2025. Results are saved in the project for offline use. Retry, enter a manual value (east positive), or omit declination if unavailable. Imported RTE magnetic metadata stays unchanged until edited.
 
 ### Device connections
 

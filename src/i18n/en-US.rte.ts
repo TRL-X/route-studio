@@ -11,6 +11,7 @@ export const english = {
   'cbor.trailingData': 'META contains trailing data.',
   'cbor.truncatedItem': 'Truncated META item.',
   'compiler.anchorRequired': 'Anchor {label} to a route segment.',
+  'compiler.arrivalStageEnd': 'Only a stage end can have a planned arrival.',
   'compiler.boundaryNodeLimit':
     'Compiled geometry or elevation exceeds one million nodes after adding stage boundaries.',
   'compiler.coincidentBoundaries':
@@ -42,16 +43,7 @@ export const english = {
   'context.invalidContext': 'Invalid saved RTE context.',
   'context.invalidIndex': 'Invalid geometry index.',
   'context.vertexLimit': 'Vertex count exceeds the reader limit.',
-  'declination.manualFields':
-    'Enter a magnetic declination from −180° to 180° and valid reference coordinates.',
-  'declination.lookupRequired':
-    'No magnetic declination result for this location and date. Retry the lookup, enter a manual value, or select Omit.',
-  'declination.dateFormat': 'Use YYYY-MM-DD for magnetic reference dates.',
-  'declination.dateOutsideInterval': 'Magnetic reference date lies outside the validity interval.',
-  'declination.invalidDate': 'Invalid Gregorian magnetic reference date.',
-  'declination.invalidMetadata': 'Invalid magnetic declination metadata.',
   'field.cborIntegerOrLength': 'CBOR integer or length',
-  'field.declination': 'Magnetic declination',
   'field.elevation': 'Elevation',
   'field.elevationReference': 'Elevation reference',
   'field.indexBlockNodeCount': 'Index block node count',
@@ -62,11 +54,10 @@ export const english = {
   'field.indexedStationName': 'Station {number} name',
   'field.latitude': 'Latitude',
   'field.longitude': 'Longitude',
-  'field.magneticLatitude': 'Magnetic reference latitude',
-  'field.magneticLongitude': 'Magnetic reference longitude',
   'field.metaMapKey': 'META map key',
   'field.namedStation': 'station “{name}”',
   'field.negativeInteger': 'META negative integer',
+  'field.plannedArrival': 'Planned arrival in seconds',
   'field.referenceDistance': 'RTE reference distance',
   'field.routeName': 'Route name',
   'field.stageFinishId': 'Stage finish event ID',
@@ -87,6 +78,8 @@ export const english = {
   'index.geometryMismatch': 'GIDX does not match the route geometry.',
   'index.segmentCoverage': 'GIDX has invalid segment coverage.',
   'meta.invalidBoundaryFlag': 'Stage boundary flag must be a boolean.',
+  'record.arrivalOrder':
+    'The planned arrival at the end of stage {number} must be later than the preceding planned arrival.',
   'record.boundaryDistanceOrder': 'Consecutive stage boundaries must have increasing distances.',
   'record.coincidentVertex': 'Vertex {number} coincides with its predecessor at RTE precision.',
   'record.elevationDistanceOrder': 'Elevation node distances must strictly increase.',

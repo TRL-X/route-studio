@@ -1,6 +1,5 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import {
-  automaticDeclination,
   distanceMeters,
   distances,
   lonDelta,
@@ -369,7 +368,6 @@ export function parseRoutes(xml: string, filename: string): RouteChoice[] {
       const line = { ...source, points: mergeStationaryPoints(source.points) };
       return {
         name: line.name,
-        declination: automaticDeclination(),
         pointCount: line.points.length,
         hasUnconfirmedHeights: line.heights === 'unconfirmed' && line.points.some((p) => p.height !== null),
         open: (useUnconfirmedHeights = false) =>

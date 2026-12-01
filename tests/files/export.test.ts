@@ -28,6 +28,7 @@ function loop(): RouteDocument {
       {
         id: 'c',
         name: '返回 CP',
+        plannedArrivalElapsedS: 420,
         kind: 'cp',
         boundary: true,
         anchor: at('b', 0.5),
@@ -66,6 +67,7 @@ describe('track file export', () => {
       const [route] = parseRoutes(xml, 'loop.' + format);
       const restored = route.open();
       expect(restored.name).toBe(doc.name);
+      expect(restored.stations.every((station) => station.plannedArrivalElapsedS === undefined)).toBe(true);
       expect(restored.stations.map((s) => [s.kind, s.name])).toEqual([
         ['start', 'Trailhead'],
         ['cp', '返回 CP'],
@@ -137,6 +139,7 @@ describe('track file export', () => {
     const [choice] = await parseFitRoutes(bytes.buffer, 'loop.fit');
     const restored = choice.open();
     expect(restored.name).toBe(doc.name);
+    expect(restored.stations.every((station) => station.plannedArrivalElapsedS === undefined)).toBe(true);
     expect(restored.stations.map((s) => s.kind)).toEqual(['start', 'poi', 'cp', 'finish']);
     expect(restored.stations[0].name).toBe('Trailhead');
     expect(restored.stations.at(-1)?.name).toBe('Valley gate');

@@ -36,7 +36,6 @@ function fixture(): RouteDocument {
       { anchor: { vertexId: 'e', fraction: 0 }, height: 70 },
     ],
     elevationReference: 1,
-    declination: { mode: 'omit' },
   };
 }
 async function load(page: Page) {

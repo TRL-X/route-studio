@@ -4,6 +4,10 @@
 
 Build desktop installers, configure signing, and publish compatible update artifacts. Complete [development setup](development.md#local-development) first. End-user update steps are in the [user guide](user-guide.md#software-updates).
 
+## Release note for project format v2
+
+Routes can now carry a planned arrival at each stage end. Open existing v1 projects or recovery drafts with the previous Route Studio release. This release saves v2 projects and starts a separate local draft. RTE export targets the December 1, 2026 draft, which removes route magnetic declination. Use device firmware that understands planned arrivals when sending a route with targets.
+
 ## Desktop packaging
 
 ```sh

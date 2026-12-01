@@ -2,32 +2,32 @@
 
 [Documentation](README.md) / [Project overview](../README.md)
 
-Route Studio uses one React editor in a browser and in an Electron renderer. Vite builds the static editor; Electron adds native dialogs, menus, Bluetooth and serial port selection, and software updates. Route parsing and editing run locally. Network clients access map, terrain, magnetic declination and release services directly; this repository has no application backend.
+Route Studio uses one React editor in a browser and in an Electron renderer. Vite builds the static editor; Electron adds native dialogs, menus, Bluetooth and serial port selection, and software updates. Route parsing and editing run locally. Network clients access map, terrain and release services directly; this repository has no application backend.
 
 This guide describes the current source layout and dependencies. See [development](development.md) for commands, [file formats](formats.md) for compatibility, and [releasing](releasing.md) for distribution.
 
 ## Repository map
 
-| Location                                                                  | Current responsibility                                                                                                     |
-| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| [src/main.tsx](../src/main.tsx)                                           | Initializes appearance, loads a recovery draft and mounts the editor.                                                      |
-| [src/app/](../src/app/)                                                   | Application composition, shared layout styles and coordination between editor, export, settings and device workflows.      |
-| [src/features/](../src/features/)                                         | Editing, elevation, declination, resampling, export, device and settings UI, with their workflow hooks and feature styles. |
-| [src/ui/](../src/ui/)                                                     | Shared controls, dialogs and theme behavior.                                                                               |
-| [src/platform/](../src/platform/)                                         | Browser/native file saving and IndexedDB draft storage.                                                                    |
-| [src/services/](../src/services/)                                         | Magnetic lookup and Copernicus terrain sampling/network clients.                                                           |
-| [src/workers/](../src/workers/)                                           | Typed IO messages, Worker lifecycle and background request handling.                                                       |
-| [src/views/](../src/views/)                                               | Interactive map, elevation profiles, station symbols and basemap controls.                                                 |
-| [src/domain/](../src/domain/)                                             | Route model, geometry edits, station projection, elevation repair, resampling, terrain planning and declination rules.     |
-| [src/files/](../src/files/)                                               | FIT/GPX/KML conversion and project serialization.                                                                          |
-| [src/rte/](../src/rte/)                                                   | RTE binary/CBOR encoding, validation, metadata, export processing and conversion to/from the route model.                  |
-| [src/device/](../src/device/)                                             | Web Bluetooth and Web Serial transports, MCUmgr clients, route transfers, firmware parsing and upgrade sessions.           |
-| [src/maps/](../src/maps/)                                                 | Basemap provider configuration, style construction and locally stored map preferences.                                     |
-| [src/i18n/](../src/i18n/)                                                 | English and Simplified Chinese strings, language selection and shared localized text types.                                |
-| [electron/](../electron/)                                                 | Main process, preload bridge, desktop contracts, command definitions, security and update services.                        |
-| [tests/](../tests/)                                                       | Unit tests, protocol fixtures, browser workflows, desktop workflows and CI policy checks.                                  |
-| [scripts/](../scripts/)                                                   | Desktop development/build orchestration, CI selection, icon generation and release verification.                           |
-| [build/](../build/), [public/](../public/), [src/assets/](../src/assets/) | Packaging resources and entitlements, public assets and renderer assets.                                                   |
+| Location                                                                  | Current responsibility                                                                                                |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [src/main.tsx](../src/main.tsx)                                           | Initializes appearance, loads a recovery draft and mounts the editor.                                                 |
+| [src/app/](../src/app/)                                                   | Application composition, shared layout styles and coordination between editor, export, settings and device workflows. |
+| [src/features/](../src/features/)                                         | Editing, elevation, resampling, export, device and settings UI, with their workflow hooks and feature styles.         |
+| [src/ui/](../src/ui/)                                                     | Shared controls, dialogs and theme behavior.                                                                          |
+| [src/platform/](../src/platform/)                                         | Browser/native file saving and IndexedDB draft storage.                                                               |
+| [src/services/](../src/services/)                                         | Copernicus terrain sampling/network clients.                                                                          |
+| [src/workers/](../src/workers/)                                           | Typed IO messages, Worker lifecycle and background request handling.                                                  |
+| [src/views/](../src/views/)                                               | Interactive map, elevation profiles, station symbols and basemap controls.                                            |
+| [src/domain/](../src/domain/)                                             | Route model, geometry edits, station projection, elevation repair, resampling, and terrain planning.                  |
+| [src/files/](../src/files/)                                               | FIT/GPX/KML conversion and project serialization.                                                                     |
+| [src/rte/](../src/rte/)                                                   | RTE binary/CBOR encoding, validation, metadata, export processing and conversion to/from the route model.             |
+| [src/device/](../src/device/)                                             | Web Bluetooth and Web Serial transports, MCUmgr clients, route transfers, firmware parsing and upgrade sessions.      |
+| [src/maps/](../src/maps/)                                                 | Basemap provider configuration, style construction and locally stored map preferences.                                |
+| [src/i18n/](../src/i18n/)                                                 | English and Simplified Chinese strings, language selection and shared localized text types.                           |
+| [electron/](../electron/)                                                 | Main process, preload bridge, desktop contracts, command definitions, security and update services.                   |
+| [tests/](../tests/)                                                       | Unit tests, protocol fixtures, browser workflows, desktop workflows and CI policy checks.                             |
+| [scripts/](../scripts/)                                                   | Desktop development/build orchestration, CI selection, icon generation and release verification.                      |
+| [build/](../build/), [public/](../public/), [src/assets/](../src/assets/) | Packaging resources and entitlements, public assets and renderer assets.                                              |
 
 `build/` contains packaging inputs. Generated outputs are `dist/` for the editor, `dist-electron/` for compiled Electron code, and `release/` for packaged applications and installers. They are ignored by Git.
 
@@ -62,7 +62,7 @@ The diagram shows runtime communication, not all module imports. The browser has
 
 [contracts.ts](../src/workers/contracts.ts) defines the `IORequest` and `IOResult` unions; [io.ts](../src/workers/io.ts) provides the `runIO` client. Each call creates a module Worker from [io.worker.ts](../src/workers/io.worker.ts). The Worker handles import, track export, RTE compilation, terrain sampling and resampling. It returns serializable results, including error codes or targets used by the UI. Binary export buffers are transferred back to the renderer. A result or Worker error terminates the Worker; an abort terminates it and rejects the request with `AbortError`.
 
-Project saving and draft persistence run in the renderer. Magnetic lookup is also initiated there through [useDeclinationLookup.ts](../src/features/declination/useDeclinationLookup.ts) and [declination.ts](../src/services/declination.ts). Keep DOM-dependent work outside the Worker.
+Project saving and draft persistence run in the renderer. Keep DOM-dependent work outside the Worker.
 
 ### Editor workflow ownership
 
@@ -99,12 +99,12 @@ File-manager registration is platform-specific in [electron-builder.yml](../elec
 - `vertices` is the ordered route geometry. Each vertex has an ID and latitude/longitude.
 - An `Anchor` identifies an outgoing segment by its starting `vertexId` and a `fraction` along that segment. The final endpoint uses the last vertex with fraction zero. An anchor identifies a particular visit even when the route crosses itself or repeats coordinates.
 - `elevation` stores samples at anchors independently of the geometry vertices. A `null` height preserves a missing measurement.
-- `stations` stores names, kinds, stage-boundary flags and optional short labels. A station can have an anchor, a separate landmark `location`, or an unassigned anchor. Route distance and landmark coordinates can therefore be edited independently.
-- `elevationReference` records the height reference. Optional `rte` context preserves imported format-specific information, including distance/index information and magnetic metadata. Optional `declination` stores automatic, manual or omitted magnetic settings.
+- `stations` stores names, kinds, stage-boundary flags and optional short labels. Each stage end can store a planned arrival in elapsed seconds from departure. A station can have an anchor, a separate landmark `location`, or an unassigned anchor. Route distance and landmark coordinates can therefore be edited independently.
+- `elevationReference` records the height reference. Optional `rte` context preserves the imported reference distance axis and index block sizes.
 
 [model.ts](../src/domain/model.ts) provides distance and anchor calculations; [edit.ts](../src/domain/edit.ts) and [projection.ts](../src/domain/projection.ts) handle geometry changes and station placement. Keep point identity, valid anchor references and missing-height behavior intact when changing these operations.
 
-[project.ts](../src/files/project.ts) serializes a `.routeproj` as a JSON envelope with `format: "route-studio"`, `version: 1` and `document`. Validation permits empty routes, missing heights and incomplete stations while requiring consistent IDs and anchors. Export formats impose their own constraints; a valid editable project does not necessarily have a valid RTE export.
+[project.ts](../src/files/project.ts) serializes a `.routeproj` as a JSON envelope with `format: "route-studio"`, `version: 2` and `document`. Validation permits empty routes, missing heights and incomplete stations while requiring consistent IDs and anchors. Export formats impose their own constraints; a valid editable project does not necessarily have a valid RTE export.
 
 ## Document lifecycle
 
@@ -118,11 +118,11 @@ File-manager registration is platform-specific in [electron-builder.yml](../elec
 
 ### Editing and recovery
 
-[useDocumentSession.ts](../src/features/editor/useDocumentSession.ts) owns history, the saved baseline, draft status, source filename and replacement session number. Its [history.ts](../src/features/editor/history.ts) reducer uses `past`, `doc` and `future` snapshots. Ordinary edits replace the document, retain up to 60 previous snapshots and clear redo. Undo/redo selects earlier or later snapshots; document replacement resets the history. Automatic declination lookup updates only the matching current settings/reference and does not create an ordinary edit-history entry.
+[useDocumentSession.ts](../src/features/editor/useDocumentSession.ts) owns history, the saved baseline, draft status, source filename and replacement session number. Its [history.ts](../src/features/editor/history.ts) reducer uses `past`, `doc` and `future` snapshots. Ordinary edits replace the document, retain up to 60 previous snapshots and clear redo. Undo/redo selects earlier or later snapshots; document replacement resets the history.
 
 The document session compares the current document object with its saved baseline to determine unsaved changes. Saving a project updates that baseline only after a successful save. Exporting a route does not mark the project saved.
 
-[draft.ts](../src/platform/storage/draft.ts) stores the serialized current project in IndexedDB (`route-studio`, store `drafts`, key `current`) together with whether that snapshot has a known `.routeproj` copy. It resolves writes after transaction completion. Once autosave is active, the document session saves document changes and reports failures. Startup attempts draft recovery before mounting the editor; a recovery failure opens an empty editor with an error state. Legacy drafts load without a known project copy, so starting or opening a route requires confirmation. Drafts preserve the document, not undo history, active dialogs or device upload recovery state.
+[draft.ts](../src/platform/storage/draft.ts) stores the serialized current project in IndexedDB (`route-studio`, store `drafts`, key `current-v2`) together with whether that snapshot has a known `.routeproj` copy. It resolves writes after transaction completion. Once autosave is active, the document session saves document changes and reports failures. Startup attempts draft recovery before mounting the editor; a recovery failure opens an empty editor with an error state. Drafts preserve the document, not undo history, active dialogs or device upload recovery state.
 
 ### Preview and export
 
@@ -134,7 +134,7 @@ RTE export calls `prepareRte` in [src/rte/index.ts](../src/rte/index.ts), with p
 
 ## External services and local state
 
-Map rendering and styles are handled by [MapView.tsx](../src/views/MapView.tsx) and [basemap.ts](../src/maps/basemap.ts). Terrain planning lives in `src/domain/`; sampling and online tile access live in [copernicus.ts](../src/services/terrain/copernicus.ts) and [copernicus-online.ts](../src/services/terrain/copernicus-online.ts). Magnetic HTTP lookup lives in `src/services/declination.ts`.
+Map rendering and styles are handled by [MapView.tsx](../src/views/MapView.tsx) and [basemap.ts](../src/maps/basemap.ts). Terrain planning lives in `src/domain/`; sampling and online tile access live in [copernicus.ts](../src/services/terrain/copernicus.ts) and [copernicus-online.ts](../src/services/terrain/copernicus-online.ts).
 
 [useDevices.ts](../src/features/device/useDevices.ts) creates route and firmware sessions around one [DeviceConnectionSession](../src/device/connection-session.ts). It owns the active BLE or serial endpoint, queries MCUmgr buffer parameters, and reserves the connection for active or pending tasks. Protocol and connection profiles remain fixed while a task is pending. The physical device/port handle is reused on reconnect; switching transport or entering MCUboot recovery closes the previous connection. [DeviceSession](../src/device/session.ts) is shared by the send preview and route manager. Connecting alone queries transport parameters, not the route catalog.
 
@@ -152,7 +152,7 @@ Language, appearance and map preferences use local storage separately from proje
 
 Feature views and hooks depend on the domain model and use `workers/`, `services/` and `platform/` for IO. Shared `ui/` controls and `i18n/` do not depend on application composition. `files/` handles codecs and project serialization; draft storage in `platform/` uses that serialization. Service clients have no React dependency, and the Worker handler imports its message contracts independently of the renderer client.
 
-The domain and RTE modules retain their existing coupling: `src/domain/model.ts` imports RTE context types, terrain/declination operations reuse RTE validation and messages, and RTE conversion imports domain operations. Renderer code also imports desktop contracts and runtime-independent command definitions from `electron/`. These are current dependencies, not independent packages.
+The domain and RTE modules retain their existing coupling: `src/domain/model.ts` imports RTE context types, terrain operations reuse RTE validation and messages, and RTE conversion imports domain operations. Renderer code also imports desktop contracts and runtime-independent command definitions from `electron/`. These are current dependencies, not independent packages.
 
 For new work, keep route calculations independent of React and Electron runtime APIs, put protocol-specific checks beside their codecs, and use the existing Worker or desktop bridge when crossing runtime boundaries. Reuse the existing module that owns a responsibility. Any future extraction should preserve these contracts and update this guide when the implementation changes.
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import chinese from '../../src/i18n/zh-CN.rte.json' with { type: 'json' };
 import { english } from '../../src/i18n/en-US.rte';
+import { loadProject, saveProject } from '../../src/files/project';
 import { simplifyGeometry } from '../../src/rte/processing';
 import { readRte, writeRte, prepareRte, validateForRte, RteError } from '../../src/rte';
 import { readSections, writeSections, fileCrc, viewOf } from '../../src/rte/wire';
@@ -16,7 +17,7 @@ import {
   type Geometry,
 } from '../../src/rte/records';
 
-/** Normative Appendix B, TRL-X/route-specification @ 6918eb7aa438186589a516f8caccb03b960c6c0e. */
+/** Normative Appendix B, TRL-X/route-specification @ 4717071435e0d6d656ea40775eeb502bbafa2317. */
 const vector = (id: string) => new Uint8Array(readFileSync(new URL(`./vectors/${id}.rte`, import.meta.url)));
 
 describe('RTE 1.0', () => {
@@ -48,9 +49,86 @@ describe('RTE 1.0', () => {
     expect(doc.rte?.distanceDm).toEqual([0, 10000, 20000]);
     expect(doc.elevation.map((e) => e.height)).toEqual([100, 120, 90, 140]);
     expect(doc.elevation[1].anchor).toEqual({ vertexId: doc.vertices[0].id, fraction: 0.5 });
-    expect(doc.rte?.magneticDeclination?.validUntil !== undefined).toBe(id === 'a');
-    expect(doc.rte?.magneticDeclination !== undefined).toBe(id !== 'c');
-    expect(writeRte(JSON.parse(JSON.stringify(doc)))).toEqual(bytes);
+    const expected = [undefined, id === 'c' ? 420 : undefined, id === 'a' ? undefined : 900];
+    const reopened = loadProject(saveProject(doc));
+    expect(reopened.stations.map((station) => station.plannedArrivalElapsedS)).toEqual(expected);
+    expect(writeRte(reopened)).toEqual(bytes);
+    const processed = readRte(prepareRte(reopened).bytes);
+    expect(processed.stations.map((station) => station.plannedArrivalElapsedS)).toEqual(expected);
+  });
+
+  test.each([0, -1, null, true, '900'])('rejects an invalid stage arrival %j in META', (value) => {
+    const sections = readSections(vector('c'));
+    const root = readCbor(sections.META) as Map<number, Value>;
+    const stages = root.get(4) as Map<number, Value>[];
+    stages[1].set(4, value);
+    sections.META = writeCbor(root);
+    expect(() => readRte(writeSections(sections))).toThrow(/Planned arrival in seconds/);
+  });
+
+  test.each([0, 1, 2, 3])('verifies stage summary key %i independently of an arrival target', (key) => {
+    const sections = readSections(vector('c'));
+    const root = readCbor(sections.META) as Map<number, Value>;
+    const [stage] = root.get(4) as Map<number, Value>[];
+    stage.set(key, (stage.get(key) as number) + 1);
+    sections.META = writeCbor(root);
+    expect(() => readRte(writeSections(sections))).toThrow(/Stage summaries/);
+  });
+
+  test('keeps arrivals on stage ends and checks their order across gaps after moving a station', () => {
+    const doc = readRte(vector('c'));
+    const cp = doc.stations[1];
+    cp.id = 'checkpoint';
+    // Inserting the boundary after CP1 creates a gap between the two official targets.
+    doc.stations.unshift({
+      ...cp,
+      id: 'other',
+      name: 'Aid',
+      anchor: { vertexId: 'v2', fraction: 0.5 },
+      plannedArrivalElapsedS: undefined,
+    });
+    const bytes = writeRte(doc);
+    expect(readRte(bytes).stations.map((s) => [s.name, s.plannedArrivalElapsedS])).toEqual([
+      ['Start', undefined],
+      ['CP1', 420],
+      ['Aid', undefined],
+      ['Finish', 900],
+    ]);
+    const sections = readSections(bytes);
+    const root = readCbor(sections.META) as Map<number, Value>;
+    const stages = root.get(4) as Map<number, Value>[];
+    for (const seconds of [419, 420]) {
+      stages[2].set(4, seconds);
+      sections.META = writeCbor(root);
+      expect(() => readRte(writeSections(sections))).toThrow(/stage 3 must be later/);
+    }
+    const aid = doc.stations[0];
+    aid.plannedArrivalElapsedS = 600;
+    aid.anchor = { vertexId: 'v1', fraction: 0.5 };
+    expect(() => prepareRte(doc)).toThrow(
+      expect.objectContaining({ target: { type: 'station', id: cp.id } }),
+    );
+    expect(loadProject(saveProject(doc)).stations).toEqual(doc.stations);
+  });
+
+  test('enforces arrival eligibility and the positive u32 range at export', () => {
+    const doc = readRte(vector('a'));
+    const finish = doc.stations.at(-1)!;
+    finish.plannedArrivalElapsedS = 0xffffffff;
+    expect(readRte(writeRte(doc)).stations.at(-1)?.plannedArrivalElapsedS).toBe(0xffffffff);
+    for (const value of [0, -1, 1.5, 0x100000000]) {
+      finish.plannedArrivalElapsedS = value;
+      expect(() => writeRte(doc)).toThrow(
+        expect.objectContaining({ target: { type: 'station', id: finish.id } }),
+      );
+    }
+    delete finish.plannedArrivalElapsedS;
+    doc.stations[0].plannedArrivalElapsedS = 1;
+    expect(() => writeRte(doc)).toThrow(/Only a stage end/);
+    delete doc.stations[0].plannedArrivalElapsedS;
+    doc.stations[1].boundary = false;
+    doc.stations[1].plannedArrivalElapsedS = 1;
+    expect(() => writeRte(doc)).toThrow(/Only a stage end/);
   });
 
   test('retains noncanonical GIDX blocks and original geometry/elevation distances after renaming', () => {
@@ -221,7 +299,7 @@ describe('RTE 1.0', () => {
   });
 
   test('assigns endpoint POI IDs around imported start and finish IDs', () => {
-    const doc = readRte(vector('b'));
+    const doc = readRte(vector('a'));
     for (let i = 0; i < doc.stations.length; i++) doc.stations[i].id = String((i + 1) * 1000);
     const start = doc.stations[0];
     const finish = doc.stations.at(-1)!;
@@ -241,9 +319,9 @@ describe('RTE 1.0', () => {
     root.set(128, new Map([[3, 'extension data']]));
     sections.META = writeCbor(root);
     expect(writeRte(readRte(writeSections(sections)))).toEqual(vector('a'));
-    root.set(6, false);
+    root.set(5, new Map());
     sections.META = writeCbor(root);
-    expect(() => readRte(writeSections(sections))).toThrow(/reserved key 6/);
+    expect(() => readRte(writeSections(sections))).toThrow(/reserved key 5/);
   });
 
   test('distinguishes ignorable and critical sections after whole-file CRC validation', () => {

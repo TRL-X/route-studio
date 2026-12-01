@@ -1,18 +1,12 @@
 import { selectOption } from '../controls';
 import { expect, test } from '@playwright/test';
 import { download, open, openExport, openRidge } from './files';
-import { bgsRequests } from './bgs';
 import { emptyRoute } from '../../src/domain/model';
 import { loadProject, saveProject } from '../../src/files/project';
 import { dismissImportElevation } from './elevation';
 
 for (const format of ['GPX', 'KML', 'FIT']) {
-  test(`downloads and reopens ${format} without running the RTE lookup`, async ({ page }) => {
-    let lookups = 0;
-    await page.route(bgsRequests, (route) => {
-      lookups++;
-      return route.abort();
-    });
+  test(`downloads and reopens ${format}`, async ({ page }) => {
     await page.goto('/');
     await openRidge(page);
     const dialog = await openExport(page);
@@ -34,7 +28,6 @@ for (const format of ['GPX', 'KML', 'FIT']) {
     expect(doc.elevation[0].height).toBe(1020);
     expect(doc.stations).toHaveLength(4);
     expect(doc.stations.find((s) => s.name === 'Ridge Pass')).toBeTruthy();
-    expect(lookups).toBe(0);
   });
 }
 
