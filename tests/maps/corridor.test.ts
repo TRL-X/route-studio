@@ -3,12 +3,12 @@ import { MapPack, validatePack } from '../../src/maps/armp';
 import { Corridor, type XY, type Box } from '../../src/maps/corridor';
 
 const world: Box = [-180, -85, 180, 85];
-test('clips a road to 300 m with round ends and keeps junctions across signed grid edges', () => {
+test.each([100, 300, 375, 1000])('clips roads to a %i m radius across signed grid edges', (radius) => {
   const route: XY[] = [
     [-0.002, 0.001],
     [0.002, 0.001],
   ];
-  const pack = new MapPack(new Corridor([...route, ...route.slice().reverse()]), 4096);
+  const pack = new MapPack(new Corridor([...route, ...route.slice().reverse()], radius), 4096);
   pack.addLine(
     [
       [0, -0.1],
@@ -30,9 +30,9 @@ test('clips a road to 300 m with round ends and keeps junctions across signed gr
     lines.push(vertices.map(([x, y]) => [(west + x) / 1e7, (south + y) / 1e7])),
   );
   expect(lines.flat().every(([x]) => x === 0)).toBe(true);
-  expect(Math.min(...lines.flat().map((p) => p[1]))).toBeCloseTo(0.001 - 300 / 111195.08, 6);
-  expect(Math.max(...lines.flat().map((p) => p[1]))).toBeCloseTo(0.001 + 300 / 111195.08, 6);
-  expect(lines).toHaveLength(3);
+  expect(Math.min(...lines.flat().map((p) => p[1]))).toBeCloseTo(0.001 - radius / 111195.08, 6);
+  expect(Math.max(...lines.flat().map((p) => p[1]))).toBeCloseTo(0.001 + radius / 111195.08, 6);
+  if (radius === 300) expect(lines).toHaveLength(3);
   const bytes = pack.encode(0xfedcba98);
   expect(() => validatePack(bytes, 0xfedcba98)).not.toThrow();
   expect(() => validatePack(bytes, 20)).toThrow();
@@ -94,4 +94,17 @@ test('blocks empty corridors, oversized output and routes beyond source coverage
         [1, 86],
       ]),
   ).toThrow('mapCoverage');
+});
+
+test.each([99, 1001, NaN, 100.5])('rejects an unsupported radius %s', (radius) => {
+  expect(
+    () =>
+      new Corridor(
+        [
+          [0, 0],
+          [0.001, 0],
+        ],
+        radius,
+      ),
+  ).toThrow('mapGeometry');
 });

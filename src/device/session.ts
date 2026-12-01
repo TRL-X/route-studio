@@ -1,4 +1,6 @@
-import { buildMap, type MapResult } from '../workers/route-map';
+import { MapBuilderWorker, type MapMessage } from '../workers/route-map';
+import { CorridorError, mapRadius, validRadius } from '../maps/corridor';
+import type { PreviewRoute, PreviewTile } from '../maps/preview';
 import { matchesRte, readDeviceRoute, type RouteDownload } from './route-download';
 import { DeviceError } from './mcumgr';
 import { DeviceConnectionSession } from './connection-session';
@@ -16,7 +18,10 @@ import { createUpload, terminalUpload, transferRoute, type UploadJob, type Uploa
 interface MapDraft {
   route: DeviceRoute;
   info: { size: number; rev: bigint };
-  result?: MapResult;
+  radius: number;
+  preview?: PreviewRoute;
+  roads: PreviewTile[];
+  result?: { radius: number; bytes: Uint8Array<ArrayBuffer> };
   stage?: 'download' | 'generate';
   done: number;
   total: number;
@@ -60,6 +65,7 @@ export class DeviceSession {
   private connectionTarget?: string;
   private download?: RouteDownload;
   private generation?: AbortController;
+  private mapWorker?: MapBuilderWorker;
   constructor(connectionSession?: DeviceConnectionSession) {
     this.ownsConnection = !connectionSession;
     this.connectionSession = connectionSession ?? new DeviceConnectionSession();
@@ -100,6 +106,11 @@ export class DeviceSession {
   };
   snapshot = () => this.state;
   private update(values: Partial<DeviceSnapshot>) {
+    if ('mapDraft' in values && !values.mapDraft) {
+      this.generation?.abort();
+      this.mapWorker?.close();
+      this.mapWorker = undefined;
+    }
     this.state = { ...this.state, ...values };
     this.listeners.forEach((listener) => listener());
   }
@@ -138,6 +149,7 @@ export class DeviceSession {
   disconnect = () => this.connectionSession.disconnect();
   dispose = () => {
     this.generation?.abort();
+    this.mapWorker?.close();
     this.unsubscribe();
     this.connectionSession.release('routes');
     if (this.ownsConnection) this.connectionSession.dispose();
@@ -181,10 +193,10 @@ export class DeviceSession {
       if (this.job || route.inUse || route.state !== 'ready') return;
       this.update({ mapDraft: undefined, mapName: undefined, progress: undefined });
       const info = await this.client().mapInfo(route.id);
-      this.update({ mapDraft: { route, info, done: 0, total: 0 } });
+      this.update({ mapDraft: { route, info, radius: mapRadius.default, roads: [], done: 0, total: 0 } });
+      await this.prepareMap();
     });
   closeMap = () => {
-    this.generation?.abort();
     this.update({ mapDraft: undefined });
   };
   private async currentRoute(client: RouteClient, route: DeviceRoute) {
@@ -203,59 +215,119 @@ export class DeviceSession {
     }
     return found;
   }
-  generateMap = () =>
+  private receiveMap = (message: MapMessage) => {
+    const draft = this.state.mapDraft;
+    if (!draft) return;
+    switch (message.type) {
+      case 'route':
+        return this.update({ mapDraft: { ...draft, preview: message.preview } });
+      case 'roads':
+        return this.update({ mapDraft: { ...draft, roads: [...draft.roads, message.tile] } });
+      case 'progress':
+        return this.update({ mapDraft: { ...draft, done: message.done, total: message.total } });
+      case 'result':
+        if (message.radius === draft.radius)
+          this.update({
+            mapDraft: {
+              ...draft,
+              result: { radius: message.radius, bytes: message.bytes },
+              stage: undefined,
+            },
+          });
+        return;
+      case 'error':
+        if (message.id === undefined) {
+          this.mapWorker?.close();
+          this.mapWorker = undefined;
+        }
+        this.update({
+          mapDraft: { ...draft, stage: undefined, result: undefined },
+          error: new CorridorError(message.code),
+        });
+    }
+  };
+  setMapRadius = (radius: number) => {
+    const draft = this.state.mapDraft;
+    if (!draft || radius === draft.radius || !validRadius(radius) || this.state.busy === 'uploading') return;
+    this.update({
+      mapDraft: {
+        ...draft,
+        radius,
+        result: undefined,
+        stage: this.mapWorker ? 'generate' : draft.stage,
+        done: 0,
+        total: 0,
+      },
+      error: undefined,
+    });
+    this.mapWorker?.build(radius, 180);
+  };
+  retryMap = () =>
     this.run('mapping', async () => {
       const draft = this.state.mapDraft;
-      if (!draft || this.job || !this.state.connected) return;
-      const controller = new AbortController();
-      this.generation = controller;
-      const signal = controller.signal;
-      const update = (values: Partial<MapDraft>) => {
-        signal.throwIfAborted();
-        this.update({ mapDraft: { ...this.state.mapDraft!, ...values } });
-      };
-      try {
-        update({ result: undefined, stage: 'download', done: 0, total: draft.route.size });
-        const client = this.client(),
-          route = await this.currentRoute(client, draft.route);
-        const limits = await client.mapStatus();
-        if (limits.storage !== 'ready') throw new DeviceError('device', mapGroup, limits.error || 12);
-        const info = await client.mapInfo(route.id);
-        update({ info });
-        let bytes = this.state.transferBytes;
-        if (!matchesRte(bytes, route)) {
-          if (
-            route.size < 18 ||
-            route.size > (this.state.status?.maxFileSize ?? 0) ||
-            route.size > 64 * 1024 * 1024
-          )
-            throw routeFailure(6);
-          if (
-            !this.download ||
-            this.download.route.id !== route.id ||
-            this.download.route.size !== route.size ||
-            this.download.route.crc !== route.crc
-          ) {
-            this.download = { route, bytes: new Uint8Array(route.size), off: 0 };
-          } else this.download.route = route;
-          bytes = await readDeviceRoute(client, this.download, signal, (done) => update({ done }));
-        }
-        update({ stage: 'generate', done: 0, total: 0 });
-        const result = await buildMap(
-          { rte: bytes, crc: route.crc, limit: limits.maxFileSize },
-          signal,
-          (done, total) => update({ done, total }),
-        );
-        update({ result, stage: undefined });
-      } finally {
-        this.generation = undefined;
-        if (this.state.mapDraft) this.update({ mapDraft: { ...this.state.mapDraft, stage: undefined } });
-      }
+      if (!draft || !this.state.connected) return;
+      if (!this.mapWorker) return this.prepareMap();
+      this.update({ mapDraft: { ...draft, stage: 'generate', done: 0, total: 0, result: undefined } });
+      this.mapWorker.build(draft.radius);
     });
+  private async prepareMap() {
+    const draft = this.state.mapDraft!;
+    const controller = new AbortController();
+    this.generation = controller;
+    const signal = controller.signal;
+    const update = (values: Partial<MapDraft>) => {
+      signal.throwIfAborted();
+      this.update({ mapDraft: { ...this.state.mapDraft!, ...values } });
+    };
+    try {
+      update({
+        preview: undefined,
+        roads: [],
+        result: undefined,
+        stage: 'download',
+        done: 0,
+        total: draft.route.size,
+      });
+      const client = this.client(),
+        route = await this.currentRoute(client, draft.route);
+      const limits = await client.mapStatus();
+      if (limits.storage !== 'ready') throw new DeviceError('device', mapGroup, limits.error || 12);
+      const info = await client.mapInfo(route.id);
+      update({ info });
+      let bytes = this.state.transferBytes;
+      if (!matchesRte(bytes, route)) {
+        if (
+          route.size < 18 ||
+          route.size > (this.state.status?.maxFileSize ?? 0) ||
+          route.size > 64 * 1024 * 1024
+        )
+          throw routeFailure(6);
+        if (
+          !this.download ||
+          this.download.route.id !== route.id ||
+          this.download.route.size !== route.size ||
+          this.download.route.crc !== route.crc
+        ) {
+          this.download = { route, bytes: new Uint8Array(route.size), off: 0 };
+        } else this.download.route = route;
+        bytes = await readDeviceRoute(client, this.download, signal, (done) => update({ done }));
+      }
+      update({ stage: 'generate', done: 0, total: 0 });
+      this.mapWorker = new MapBuilderWorker(
+        { type: 'open', rte: bytes, crc: route.crc, limit: limits.maxFileSize },
+        this.receiveMap,
+      );
+      this.mapWorker.build(this.state.mapDraft!.radius);
+    } finally {
+      this.generation = undefined;
+      if (!this.mapWorker && this.state.mapDraft)
+        this.update({ mapDraft: { ...this.state.mapDraft, stage: undefined } });
+    }
+  }
   installMap = () =>
     this.run('uploading', async () => {
       const draft = this.state.mapDraft;
-      if (!draft?.result || this.job || !this.state.connected) return;
+      if (!draft?.result || draft.result.radius !== draft.radius || this.job || !this.state.connected) return;
       const client = this.client(),
         route = await this.currentRoute(client, draft.route);
       const status = await client.mapStatus();
