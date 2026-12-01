@@ -1,7 +1,6 @@
 import { msg, type RteText } from './messages';
 import type { Value } from './cbor';
 import { check, integer, INT_MIN, INT_MAX, LAT, LON, UINT, named } from './check';
-import { validateDeclination, type MagneticDeclination } from './context';
 
 export interface Event {
   id: number;
@@ -13,14 +12,19 @@ export interface Event {
   lat: number;
   lon: number;
 }
-export type Stage = [from: number, to: number, min: number, max: number];
+export interface Stage {
+  from: number;
+  to: number;
+  min: number;
+  max: number;
+  plannedArrivalElapsedS?: number;
+}
 export interface Metadata {
   name: string;
   total: number;
   reference: 0 | 1 | 2;
   events: Event[];
   stages: Stage[];
-  declination?: MagneticDeclination;
 }
 
 function fields(value: Value | undefined, last: number, label: RteText) {
@@ -39,7 +43,7 @@ function list(value: Value | undefined, min: number, max: number, label: RteText
 }
 
 export function readMetadata(input: Value): Metadata {
-  const root = fields(input, 5, 'META');
+  const root = fields(input, 4, 'META');
   const total = integer(root.get(1), 1, UINT, msg('field.totalDistance'));
   const events = list(root.get(3), 2, 4096, msg('field.stations')).map((raw, i) => {
     const m = fields(raw, 7, msg('field.indexedStation', { number: i + 1 }));
@@ -57,35 +61,22 @@ export function readMetadata(input: Value): Metadata {
     };
   });
   const stages = list(root.get(4), 1, 4095, msg('field.stages')).map((raw, i): Stage => {
-    const m = fields(raw, 3, msg('field.indexedStage', { number: i + 1 }));
-    return [
-      integer(m.get(0), 1, UINT, msg('field.stageStartId')),
-      integer(m.get(1), 1, UINT, msg('field.stageFinishId')),
-      integer(m.get(2), INT_MIN, INT_MAX, msg('field.stageMinElevation')),
-      integer(m.get(3), INT_MIN, INT_MAX, msg('field.stageMaxElevation')),
-    ];
+    const m = fields(raw, 4, msg('field.indexedStage', { number: i + 1 }));
+    return {
+      from: integer(m.get(0), 1, UINT, msg('field.stageStartId')),
+      to: integer(m.get(1), 1, UINT, msg('field.stageFinishId')),
+      min: integer(m.get(2), INT_MIN, INT_MAX, msg('field.stageMinElevation')),
+      max: integer(m.get(3), INT_MIN, INT_MAX, msg('field.stageMaxElevation')),
+      plannedArrivalElapsedS: m.has(4) ? integer(m.get(4), 1, UINT, msg('field.plannedArrival')) : undefined,
+    };
   });
-  const result: Metadata = {
+  return {
     name: named(root.get(0), 96, msg('field.routeName')),
     total,
     events,
     stages,
     reference: integer(root.get(2), 0, 2, msg('field.elevationReference')) as Metadata['reference'],
   };
-  if (root.has(5)) {
-    const m = fields(root.get(5), 5, msg('field.declination'));
-    const info = {
-      declinationCdeg: m.get(0),
-      referenceLatE7: m.get(1),
-      referenceLonE7: m.get(2),
-      referenceDate: m.get(3),
-      validFrom: m.get(4),
-      validUntil: m.get(5),
-    };
-    validateDeclination(info);
-    result.declination = info;
-  }
-  return result;
 }
 
 const mapFields = (...values: Value[]): Map<number, Value> =>
@@ -95,21 +86,15 @@ export function writeMetadata(meta: Metadata) {
   const events = meta.events.map((e) =>
     mapFields(e.id, e.name, e.label, e.kind, e.boundary, e.distance, e.lat, e.lon),
   );
-  const root = mapFields(
+  return mapFields(
     meta.name,
     meta.total,
     meta.reference,
     events,
-    meta.stages.map((stage) => mapFields(...stage)),
+    meta.stages.map(({ from, to, min, max, plannedArrivalElapsedS }) => {
+      const stage = mapFields(from, to, min, max);
+      if (plannedArrivalElapsedS !== undefined) stage.set(4, plannedArrivalElapsedS);
+      return stage;
+    }),
   );
-  const info = meta.declination;
-  if (info) {
-    const map = mapFields(info.declinationCdeg, info.referenceLatE7, info.referenceLonE7, info.referenceDate);
-    if (info.validFrom !== undefined && info.validUntil !== undefined) {
-      map.set(4, info.validFrom);
-      map.set(5, info.validUntil);
-    }
-    root.set(5, map);
-  }
-  return root;
 }

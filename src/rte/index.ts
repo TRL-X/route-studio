@@ -1,4 +1,3 @@
-import { exportDeclination } from '../domain/declination';
 import { msg, type RteText } from './messages';
 import type { RteTarget } from './check';
 import {
@@ -25,7 +24,7 @@ import {
 } from './check';
 import { readCbor, writeCbor } from './cbor';
 import { validateRteContext } from './context';
-import { readMetadata, writeMetadata, type Event, type Metadata } from './meta';
+import { readMetadata, writeMetadata, type Metadata } from './meta';
 import {
   elevLayout,
   geomLayout,
@@ -71,16 +70,18 @@ export function readRte(bytes: Uint8Array): RouteDocument {
     stations: [],
     elevation: [],
     vertices: geom.map(([lat, lon], i) => ({ id: `v${i + 1}`, lat: lat / 1e7, lon: lon / 1e7 })),
-    rte: { distanceDm: axis, indexBlockSizes, magneticDeclination: meta.declination },
+    rte: { distanceDm: axis, indexBlockSizes },
   };
   doc.elevation = elev.map(([s, height]) => ({
     anchor: anchorAtDistance(doc, s, axis),
     height: height / 10,
   }));
+  const arrivals = new Map(meta.stages.map((stage) => [stage.to, stage.plannedArrivalElapsedS]));
   doc.stations = meta.events.map((e) => ({
     id: String(e.id),
     name: e.name,
     shortLabel: e.label,
+    plannedArrivalElapsedS: arrivals.get(e.id),
     kind: kinds[e.kind],
     boundary: e.boundary,
     anchor: anchorAtDistance(doc, e.distance, axis),
@@ -174,7 +175,7 @@ function compile(doc: RouteDocument, options: ExportOptions) {
     if (id !== undefined) used.add(id);
   }
   const boundaryTargets = new Map<number, RteTarget>();
-  const events: Event[] = stations.map((station, i) => {
+  const events = stations.map((station, i) => {
     const target: RteTarget = { type: 'station', id: station.id };
     const name = named(station.name, 96, msg('field.indexedStationName', { number: i + 1 }), target);
     const label = named(
@@ -200,7 +201,12 @@ function compile(doc: RouteDocument, options: ExportOptions) {
     }
     const kind = kinds.indexOf(station.kind);
     check(kind >= 0 && typeof station.boundary === 'boolean', msg('compiler.invalidStationKind'), target);
+    if (station.plannedArrivalElapsedS !== undefined) {
+      check(station.boundary && station.kind !== 'start', msg('compiler.arrivalStageEnd'), target);
+      integer(station.plannedArrivalElapsedS, 1, UINT, msg('field.plannedArrival'), target);
+    }
     return {
+      station,
       id: numberFor(station.id) ?? 0,
       kind,
       name,
@@ -331,22 +337,18 @@ function compile(doc: RouteDocument, options: ExportOptions) {
     elev.push([s, h, (prev?.[2] ?? 0) + Math.max(0, delta), (prev?.[3] ?? 0) + Math.max(0, -delta)]);
   }
   limit(geom.length <= MAX_NODES && elev.length <= MAX_NODES, msg('compiler.boundaryNodeLimit'));
-  let declination;
-  try {
-    declination = exportDeclination(doc);
-  } catch (error) {
-    if (error instanceof RteError) error.target = { type: 'declination' };
-    throw error;
-  }
+  const stationByEvent = new Map(events.map((event) => [event.id, event.station]));
+  const stages = summarize(events, elev);
+  for (const stage of stages)
+    stage.plannedArrivalElapsedS = stationByEvent.get(stage.to)!.plannedArrivalElapsedS;
   const meta: Metadata = {
     name: doc.name,
     total,
     reference: doc.elevationReference,
     events,
-    declination,
-    stages: summarize(events, elev),
+    stages,
   };
-  verifyRoute(meta, geom, elev);
+  verifyRoute(meta, geom, elev, (id) => ({ type: 'station', id: stationByEvent.get(id)!.id }));
   return { geom, elev, meta, importedIndex, precisionIssue, shared, sourceProfile };
 }
 
@@ -391,7 +393,6 @@ export function prepareRte(doc: RouteDocument, options: ExportOptions = defaultE
       samples: elev.length,
       totalM: meta.total / 10,
       stages: meta.stages.length,
-      declinationCdeg: meta.declination?.declinationCdeg,
       ascentM: elev.at(-1)![2] / 10,
       shared: options.intervalM
         ? []

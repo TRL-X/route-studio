@@ -2,13 +2,9 @@ import { Choice } from '../../ui/Choice';
 import { Table, Button, Heading, Callout, Flex, Text } from '@radix-ui/themes';
 import { useEffect, useState } from 'react';
 import { CircleCheck, ShieldAlert } from 'lucide-react';
-import { declinationSettings } from '../../domain/declination';
 import type { DeviceControls } from '../device/useDeviceRoutes';
 import { DeviceUpload } from '../device/DeviceUpload';
 import { ConnectionSettings } from '../device/ConnectionSettings';
-import type { LookupState } from '../declination/useDeclinationLookup';
-import en from '../../i18n/en.export.json';
-import zh from '../../i18n/zh-CN.export.json';
 import { ExportFrame, type ExportControls } from './ExportFrame';
 import { TrackExportPreview } from './TrackExportPreview';
 import type { ExportFormat } from '../../files/export';
@@ -17,7 +13,7 @@ import type { RouteDocument } from '../../domain/model';
 import type { ExportPreview } from '../../rte';
 import { exportChoices, type ExportOptions, type ProfilePoint } from '../../rte/processing';
 import { runIO, type IOResult } from '../../workers/io';
-import { parenthetical, punctuation, strings, type Copy } from '../../i18n/index';
+import { punctuation, strings, type Copy } from '../../i18n/index';
 
 type ExportResult = Extract<IOResult, { type: 'binary' | 'track-file' | 'error' }>;
 type ExportError = Extract<IOResult, { type: 'error' }>;
@@ -63,8 +59,6 @@ export function ExportDialog({
   format,
   lang,
   projectGain,
-  lookup,
-  onEditProperties,
   options,
   onOptions,
   name,
@@ -81,17 +75,13 @@ export function ExportDialog({
   doc: RouteDocument;
   format: ExportFormat;
   projectGain: number | null;
-  lookup: LookupState;
-  onEditProperties: () => void;
   options: ExportOptions;
   onOptions: (v: ExportOptions) => void;
-  onLocate: (error: ExportError & { target: Exclude<RteTarget, { type: 'declination' }> }) => void;
+  onLocate: (error: ExportError & { target: RteTarget }) => void;
 }) {
   const t = strings[lang];
-  const copy = { en, zh }[lang];
   const uploading = !!send?.device.state.busy;
   const settingsLocked = !!saving || uploading || !!send?.device.state.pending;
-  const mag = declinationSettings(doc);
   const [job, setJob] = useState<{
     doc: RouteDocument;
     format: ExportFormat;
@@ -101,7 +91,6 @@ export function ExportDialog({
   const [showPlot, setShowPlot] = useState(false);
   const [limit, setLimit] = useState(20);
   useEffect(() => {
-    if (format === 'rte' && lookup.pending) return;
     const controller = new AbortController();
     runIO(
       format === 'rte' ? { type: 'compile', doc, options } : { type: 'export', doc, format },
@@ -128,18 +117,11 @@ export function ExportDialog({
           });
       });
     return () => controller.abort();
-  }, [doc, format, options, lookup.pending]);
-  const result =
-    (format !== 'rte' || !lookup.pending) &&
-    job?.doc === doc &&
-    job.format === format &&
-    job.options === options
-      ? job.result
-      : null;
+  }, [doc, format, options]);
+  const result = job?.doc === doc && job.format === format && job.options === options ? job.result : null;
   const ready = result?.type === 'binary' ? result : null;
   const trackFile = result?.type === 'track-file' ? result : null;
   const error = result?.type === 'error' ? result : null;
-  const magneticError = error?.target?.type === 'declination';
   const preview = ready?.preview;
   const display = (v: number) => v.toLocaleString(lang, { maximumFractionDigits: 1 });
   const changeOption = (key: keyof ExportOptions, value: string) => {
@@ -176,93 +158,65 @@ export function ExportDialog({
         <ConnectionSettings session={send.device.session.connectionSession} lang={lang} />
       )}
       {format === 'rte' && (
-        <>
-          <details>
-            <summary>{t.processingOptions}</summary>
-            <div className="export-options">
-              <label>
-                {t.profileSampling}
-                <Choice
-                  disabled={settingsLocked}
-                  value={options.intervalM}
-                  onValueChange={(value) => changeOption('intervalM', value)}
-                  options={[
-                    { value: 0, label: t.keepSamples },
-                    ...exportChoices.intervalM.slice(1).map((n) => ({ value: n, label: `${n} m` })),
-                  ]}
-                />
-              </label>
-              <label>
-                {t.geomSimplify}
-                <Choice
-                  disabled={settingsLocked}
-                  value={options.toleranceM}
-                  onValueChange={(value) => changeOption('toleranceM', value)}
-                  options={[
-                    { value: 0, label: t.off },
-                    ...exportChoices.toleranceM.slice(1).map((n) => ({ value: n, label: `${n} m` })),
-                  ]}
-                />
-              </label>
-              <label>
-                {t.smoothWindow}
-                <Choice
-                  disabled={settingsLocked}
-                  value={options.smoothingM}
-                  onValueChange={(value) => changeOption('smoothingM', value)}
-                  options={[
-                    { value: 0, label: t.off },
-                    ...exportChoices.smoothingM.slice(1).map((n) => ({ value: n, label: `${n} m` })),
-                  ]}
-                />
-              </label>
-            </div>
-            {options.smoothingM > 0 && <small>{t.smoothingNote}</small>}
-          </details>
-          <Flex direction="column" gap="2">
-            <Text size="2" weight="medium">
-              {t.magTitle}
-              {punctuation[lang].colon}
-              {mag.mode === 'auto' ? t.magAuto : mag.mode === 'manual' ? t.magManual : t.magOmit}
-              {preview?.declinationCdeg !== undefined &&
-                parenthetical(lang, `${(preview.declinationCdeg / 100).toFixed(2)}°`)}
-            </Text>
-            <Text size="1" color="gray">
-              {copy.magneticSummary}
-            </Text>
-            <Button variant="surface" color="gray" onClick={onEditProperties} disabled={settingsLocked}>
-              {copy.editProperties}
-            </Button>
-          </Flex>
-        </>
+        <details>
+          <summary>{t.processingOptions}</summary>
+          <div className="export-options">
+            <label>
+              {t.profileSampling}
+              <Choice
+                disabled={settingsLocked}
+                value={options.intervalM}
+                onValueChange={(value) => changeOption('intervalM', value)}
+                options={[
+                  { value: 0, label: t.keepSamples },
+                  ...exportChoices.intervalM.slice(1).map((n) => ({ value: n, label: `${n} m` })),
+                ]}
+              />
+            </label>
+            <label>
+              {t.geomSimplify}
+              <Choice
+                disabled={settingsLocked}
+                value={options.toleranceM}
+                onValueChange={(value) => changeOption('toleranceM', value)}
+                options={[
+                  { value: 0, label: t.off },
+                  ...exportChoices.toleranceM.slice(1).map((n) => ({ value: n, label: `${n} m` })),
+                ]}
+              />
+            </label>
+            <label>
+              {t.smoothWindow}
+              <Choice
+                disabled={settingsLocked}
+                value={options.smoothingM}
+                onValueChange={(value) => changeOption('smoothingM', value)}
+                options={[
+                  { value: 0, label: t.off },
+                  ...exportChoices.smoothingM.slice(1).map((n) => ({ value: n, label: `${n} m` })),
+                ]}
+              />
+            </label>
+          </div>
+          {options.smoothingM > 0 && <small>{t.smoothingNote}</small>}
+        </details>
       )}
       <Text size="2" weight="medium" color={error ? 'red' : 'blue'} asChild>
         <Flex align="center" gap="2" role="status">
           {error ? <ShieldAlert size={16} /> : ready || trackFile ? <CircleCheck size={16} /> : null}
-          {error
-            ? t.needsRepair
-            : ready || trackFile
-              ? t.exportReady
-              : format === 'rte' && lookup.pending
-                ? t.magPending
-                : t.busy}
+          {error ? t.needsRepair : ready || trackFile ? t.exportReady : t.busy}
         </Flex>
       </Text>
       {error && (
         <Callout.Root color="red" role="alert">
           <Callout.Text>{error.fileCode ? t.fileErrors[error.fileCode] : error[lang]}</Callout.Text>
-          {magneticError && (
-            <Button variant="soft" color="gray" onClick={onEditProperties}>
-              {t.showIssue}
-            </Button>
-          )}
-          {error.target && error.target.type !== 'declination' && (
+          {error.target && (
             <Button
               variant="soft"
               color="gray"
               onClick={() => {
                 const target = error.target;
-                if (target && target.type !== 'declination') onLocate({ ...error, target });
+                if (target) onLocate({ ...error, target });
               }}
             >
               {t.showIssue}

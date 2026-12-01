@@ -2,6 +2,7 @@ import type { RouteDocument } from '../../domain/model';
 import { RouteFileError } from '../../files/errors';
 import { loadProject, saveProject } from '../../files/project';
 
+const currentDraftKey = 'current-v2';
 let connection: Promise<IDBDatabase> | undefined;
 
 export interface Draft {
@@ -50,14 +51,12 @@ async function draftRequest(mode: IDBTransactionMode, run: (store: IDBObjectStor
 
 export async function saveDraft({ doc, backedUp }: Draft): Promise<void> {
   const project = saveProject(doc);
-  await draftRequest('readwrite', (store) => store.put({ project, backedUp }, 'current'));
+  await draftRequest('readwrite', (store) => store.put({ project, backedUp }, currentDraftKey));
 }
 
 export async function loadDraft(): Promise<Draft | null> {
-  const stored = await draftRequest('readonly', (store) => store.get('current'));
+  const stored = await draftRequest('readonly', (store) => store.get(currentDraftKey));
   if (stored === undefined) return null;
-  // Legacy drafts have no record of an independently saved project.
-  if (typeof stored === 'string') return { doc: loadProject(stored), backedUp: false };
   if (
     !stored ||
     typeof stored !== 'object' ||

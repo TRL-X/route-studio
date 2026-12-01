@@ -1,10 +1,10 @@
-import { supportedLookupDate } from '../domain/declination';
-import { magneticSource, type RouteDocument } from '../domain/model';
-import { validateRteContext, validateDeclination } from '../rte/context';
+import type { RouteDocument } from '../domain/model';
+import { UINT } from '../rte/check';
+import { validateRteContext } from '../rte/context';
 import { RouteFileError } from './errors';
 
 const format = 'route-studio';
-const version = 1;
+const version = 2;
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -77,32 +77,18 @@ function validateDocument(value: unknown): asserts value is RouteDocument {
         station.kind === 'poi',
     );
     check(typeof station.boundary === 'boolean' && (station.anchor === null || anchor(station.anchor)));
-    check(station.location === undefined || position(station.location));
-  }
-  const settings = value.declination;
-  if (settings !== undefined) {
-    check(record(settings));
-    if (settings.mode === 'auto') {
-      check(settings.source === magneticSource && typeof settings.date === 'string');
-      if (settings.result !== undefined) {
-        try {
-          validateDeclination(settings.result);
-        } catch {
-          throw new RouteFileError('invalid-project');
-        }
-        check(
-          supportedLookupDate(settings.date) &&
-            settings.result.referenceDate === settings.date &&
-            settings.result.validFrom === undefined &&
-            settings.result.validUntil === undefined,
-        );
-      }
-    } else if (settings.mode === 'manual') {
-      check([settings.degrees, settings.lat, settings.lon].every((n) => n === null || finite(n)));
+    if (station.plannedArrivalElapsedS !== undefined) {
+      const seconds = station.plannedArrivalElapsedS;
       check(
-        [settings.date, settings.validFrom, settings.validUntil].every((date) => typeof date === 'string'),
+        station.boundary &&
+          station.kind !== 'start' &&
+          finite(seconds) &&
+          Number.isInteger(seconds) &&
+          seconds >= 1 &&
+          seconds <= UINT,
       );
-    } else check(settings.mode === 'omit');
+    }
+    check(station.location === undefined || position(station.location));
   }
   if (value.rte !== undefined) {
     try {

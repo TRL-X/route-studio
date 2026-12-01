@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useUpdates } from '../features/settings/useUpdates';
 import { updateStrings } from '../features/settings/UpdatesPanel';
 import { ShieldCheck, X } from 'lucide-react';
-import { geometryChanged } from '../domain/edit';
 import { fillShortElevationGaps, type ImportElevationAssessment } from '../domain/elevation-repair';
 import { emptyRoute, type RouteDocument } from '../domain/model';
 import { ascent } from '../domain/summary';
@@ -36,7 +35,6 @@ import { SettingsDialog, type SettingsValues } from '../features/settings/Settin
 import { loadBasemapPreferences, saveBasemapPreferences } from '../maps/basemap';
 import { ElevationTools, workflowStrings } from '../features/elevation/ElevationTools';
 import { ImportElevationDialog } from '../features/elevation/ImportElevationDialog';
-import { useDeclinationLookup } from '../features/declination/useDeclinationLookup';
 import { type EditorCommands } from '../features/editor/commands';
 import { ResampleDialog, resampleStrings } from '../features/resample/ResampleDialog';
 
@@ -70,7 +68,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
   const [basemap, setBasemap] = useState(loadBasemapPreferences);
   const [preferencesFailed, setPreferencesFailed] = useState(false);
   const [profileCollapsed, setProfileCollapsed] = useState(false);
-  const [magneticExpanded, setMagneticExpanded] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const files = useRouteFiles({
     doc,
@@ -120,7 +117,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
   const locked = editorBlocked || externalFiles.reading || !!externalFiles.selection;
   const selection = useEditorSelection({ doc, lang, locked, change, setNotice });
   const {
-    selected,
     setHoveredSample,
     setMapProbeDistance,
     setPanel,
@@ -134,13 +130,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
     mapCommand,
     toolHelp,
   } = selection;
-  const lookup = useDeclinationLookup(
-    doc,
-    dispatch,
-    exportFormat === 'rte' ||
-      (devicePanel === 'send' && !sendSnapshot) ||
-      (selected.type === 'route' && magneticExpanded),
-  );
   const status = (msg: string) => setNotice({ en: msg, zh: msg });
   const updateBlocked =
     !!devicePanel ||
@@ -221,7 +210,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
     setImportElevation(next.elevationAssessment ?? null);
     setElevationSummary(null);
     setElevationFillError(null);
-    setMagneticExpanded(false);
     setResampleSource(null);
     setIssue(null);
     setHoveredSample(null);
@@ -414,9 +402,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
           profileCollapsed={profileCollapsed}
           onProfileCollapsedChange={setProfileCollapsed}
           onElevationTools={openElevationTools}
-          lookup={lookup}
-          magneticExpanded={magneticExpanded}
-          onMagneticExpanded={setMagneticExpanded}
           issue={issue}
           change={change}
           onStatus={status}
@@ -470,12 +455,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
           format={exportFormat}
           doc={doc}
           {...exportControls}
-          lookup={lookup}
-          onEditProperties={() => {
-            setExportFormat(null);
-            select({ type: 'route' }, true);
-            setMagneticExpanded(true);
-          }}
           projectGain={gain}
           options={exportOptions}
           onOptions={setExportOptions}
@@ -498,12 +477,6 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
             device,
             onManage: () => setDevicePanel('routes'),
             onStart: () => setSendSnapshot((current) => current ?? doc),
-          }}
-          lookup={sendSnapshot ? { pending: false } : lookup}
-          onEditProperties={() => {
-            setDevicePanel(null);
-            select({ type: 'route' }, true);
-            setMagneticExpanded(true);
           }}
           projectGain={sendSnapshot ? ascent(sendSnapshot) : gain}
           options={sendOptions}
@@ -536,8 +509,7 @@ export function Editor({ restored, recoveryError }: { restored: Draft | null; re
           basemap={basemap}
           onClose={() => setResampleSource(null)}
           onApply={(next) => {
-            // A magnetic lookup can complete during preview; retain it if still applicable.
-            change(geometryChanged({ ...next, declination: doc.declination }));
+            change(next);
             select({ type: 'route' });
             setMapProbeDistance(null);
             setResampleSource(null);

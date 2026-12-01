@@ -40,27 +40,6 @@ export async function openSend(page: Page) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
-export async function openMagnetics(page: Page) {
-  const dialog = page.getByRole('dialog');
-  if (await dialog.isVisible()) {
-    await dialog.getByRole('button', { name: 'Edit route properties', exact: true }).click();
-  } else {
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Route', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Route properties', exact: true }).click();
-  }
-  const inspector = page.locator('.inspector');
-  if (!(await inspector.getByLabel('Declination mode').isVisible()))
-    await inspector.locator('.magnetic-properties summary').click();
-  return inspector;
-}
-export async function setSurveyDate(page: Page) {
-  const inspector = await openMagnetics(page);
-  const date = inspector.getByLabel('Reference date (UTC)');
-  await date.fill('2026-11-03');
-  await date.press('Enter');
-  await inspector.locator('.magnetic-properties summary').click();
-}
 export async function disableExportProcessing(page: Page) {
   const dialog = await openExport(page);
   await dialog.getByText('Route processing options').click();

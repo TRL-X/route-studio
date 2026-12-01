@@ -1,4 +1,4 @@
-import { automaticDeclination, newId, type Point, type RouteDocument, type Station } from '../domain/model';
+import { newId, type Point, type RouteDocument, type Station } from '../domain/model';
 
 export interface RouteChoice {
   name: string;
@@ -52,7 +52,6 @@ export function documentFromLine(line: Line, useUnconfirmedHeights = false): Rou
   }));
   const doc: RouteDocument = {
     name: line.name,
-    declination: automaticDeclination(),
     vertices,
     elevation,
     stations: [],

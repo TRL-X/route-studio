@@ -44,12 +44,6 @@ function route(): RouteDocument {
     rte: {
       distanceDm: [0, 800, 3000],
       indexBlockSizes: [3],
-      magneticDeclination: {
-        declinationCdeg: 50,
-        referenceLatE7: 0,
-        referenceLonE7: 0,
-        referenceDate: '2026-01-01',
-      },
     },
   };
 }
@@ -75,9 +69,16 @@ describe('geometry edits', () => {
     expect(changed.vertices.find((v) => v.id === id)).toEqual({ id, ...point(2, 1) });
     expect(changed.stations).toEqual(doc.stations);
     expect(changed.elevation).toEqual(doc.elevation);
-    expect(changed.rte).toEqual({ magneticDeclination: doc.rte!.magneticDeclination });
+    expect(changed.rte).toBeUndefined();
     expect(doc.rte!.distanceDm).toEqual([0, 800, 3000]);
     expect(doc.vertices).toEqual(route().vertices);
+  });
+
+  it('clears the arrival when converting a checkpoint to the start', () => {
+    const doc = updateStation(route(), 'water', { plannedArrivalElapsedS: 900 });
+    const edited = updateStation(doc, 'water', { kind: 'start' });
+    expect(edited.stations[1].plannedArrivalElapsedS).toBeUndefined();
+    expect(doc.stations[1].plannedArrivalElapsedS).toBe(900);
   });
 
   it('retains imported distances for no-op moves and station-only edits', () => {
@@ -108,7 +109,7 @@ describe('geometry edits', () => {
     for (const [i, anchor] of anchors.entries()) {
       expect(anchorPoint(split, anchor)).toEqual(anchorPoint(doc, checkpoints[i].anchor!));
     }
-    expect(split.rte).toEqual({ magneticDeclination: doc.rte!.magneticDeclination });
+    expect(split.rte).toBeUndefined();
     expect(insertVertex(doc, at('a'))).toBe(doc);
     expect(insertVertex(doc, at('c', 0.5))).toBe(doc);
   });
@@ -129,7 +130,7 @@ describe('geometry edits', () => {
     expect(merged.stations[1].anchor!.vertexId).toBe('a');
     expect(merged.stations[1].anchor!.fraction).toBeCloseTo(0.625);
     expect(merged.stations[1].location).toEqual(doc.stations[1].location);
-    expect(merged.rte).toEqual({ magneticDeclination: doc.rte!.magneticDeclination });
+    expect(merged.rte).toBeUndefined();
     expect(deleteVertex(merged, 'a')).toBe(merged);
   });
 

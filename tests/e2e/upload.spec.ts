@@ -2,6 +2,7 @@ import { selectOption } from '../controls';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { deviceCommand, download, open, openExport, openSend } from './files';
+import { readRte } from '../../src/rte';
 import { Firmware } from '../device/firmware';
 import { devicePeer } from './device-peer';
 
@@ -34,7 +35,7 @@ test('uploads through Group 64, resumes lost ACKs, and shares the connection wit
   firmware.lose = 'write';
   await devicePeer(page, firmware);
   await page.goto('/');
-  await open(page, 'test.rte', await readFile(new URL('../rte/vectors/a.rte', import.meta.url)));
+  await open(page, 'test.rte', await readFile(new URL('../rte/vectors/c.rte', import.meta.url)));
   const local = await download(page, 'Download RTE');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const dialog = await openSend(page);
@@ -50,6 +51,7 @@ test('uploads through Group 64, resumes lost ACKs, and shares the connection wit
   await expect(dialog.getByRole('button', { name: 'Cancel upload' })).toBeDisabled();
   await expect(dialog.getByText('Route added to device (Device route)')).toBeVisible();
   expect(firmware.received).toEqual(new Uint8Array(local.bytes));
+  expect(readRte(local.bytes).stations.map((s) => s.plannedArrivalElapsedS)).toEqual([undefined, 420, 900]);
   expect(firmware.items).toHaveLength(1);
   expect(firmware.calls.filter((c) => c.group === 64 && c.cmd === 2)).toHaveLength(1);
   await expect(dialog.getByRole('button', { name: 'Sent to AR Cap', exact: true })).toBeDisabled();

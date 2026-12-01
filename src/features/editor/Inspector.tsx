@@ -10,20 +10,15 @@ import {
   type Station,
 } from '../../domain/model';
 import { moveVertex, updateStation } from '../../domain/edit';
-import type { Copy, Lang } from '../../i18n/index';
-import { DeclinationFields } from '../declination/DeclinationFields';
-import type { LookupState } from '../declination/useDeclinationLookup';
+import type { Copy } from '../../i18n/index';
 import { Field } from '../../ui/Field';
+import { StationArrival } from './StationArrival';
 import { StationPosition } from './StationPosition';
 import { PropertyGroup } from '../../ui/PropertyGroup';
 
 import type { Selection, Tool } from './types';
 interface Props {
   issue?: string;
-  lang: Lang;
-  lookup: LookupState;
-  magneticExpanded: boolean;
-  onMagneticExpanded: (expanded: boolean) => void;
   onDelete: () => void;
   canDelete: boolean;
   doc: RouteDocument;
@@ -95,10 +90,6 @@ export function Inspector({
   setTool,
   status,
   issue,
-  lang,
-  lookup,
-  magneticExpanded,
-  onMagneticExpanded,
   onDelete,
   canDelete,
 }: Props) {
@@ -233,6 +224,15 @@ export function Inspector({
                 />
                 {t.boundary}
               </label>
+              {station.boundary && station.kind !== 'start' && (
+                <StationArrival
+                  key={station.id}
+                  seconds={station.plannedArrivalElapsedS}
+                  t={t}
+                  onChange={(plannedArrivalElapsedS) => patchStation({ plannedArrivalElapsedS })}
+                  onInvalid={() => status(t.invalidArrival)}
+                />
+              )}
             </PropertyGroup>
             <StationPosition
               key={station.id}
@@ -353,18 +353,6 @@ export function Inspector({
                 />
               </label>
             </PropertyGroup>
-            <details
-              className="property-group magnetic-properties"
-              open={magneticExpanded}
-              onToggle={(event) => onMagneticExpanded(event.currentTarget.open)}
-            >
-              <summary>{t.magTitle}</summary>
-              {magneticExpanded && (
-                <div className="property-body">
-                  <DeclinationFields lang={lang} doc={doc} t={t} change={change} lookup={lookup} />
-                </div>
-              )}
-            </details>
             <PropertyGroup title={t.geometry}>
               <p className="metric-line">
                 {t.geometry}

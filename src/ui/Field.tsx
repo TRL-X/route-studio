@@ -7,7 +7,7 @@ export function Field({
   value,
   save,
   number,
-  date,
+  placeholder,
   min,
   max,
   optional = false,
@@ -21,7 +21,7 @@ export function Field({
   value: string | number | null;
   save: (value: string) => void;
   number?: boolean;
-  date?: boolean;
+  placeholder?: string;
   min?: number;
   max?: number;
   optional?: boolean;
@@ -74,7 +74,7 @@ export function Field({
           }}
         />
       ) : (
-        <TextField.Root {...inputProps} type={date ? 'date' : 'text'} />
+        <TextField.Root {...inputProps} placeholder={placeholder} />
       )}
     </div>
   );

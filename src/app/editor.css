@@ -837,13 +837,6 @@ h2 {
 .curve-legend span:last-child:before {
   border-top: 2px solid var(--route);
 }
-.declination-fields {
-  margin-top: 8px;
-}
-.inspector .declination-fields .field {
-  grid-template-columns: minmax(0, 1fr);
-  margin: 7px 0;
-}
 
 @container (max-width: 640px) {
   .map-tools > .pane-title,
