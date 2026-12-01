@@ -98,7 +98,9 @@ export function DeviceTaskStatus({
         ? t.recoveryTask
         : t.firmwareTask
       : task === 'routes'
-        ? t.routeTask
+        ? route.mapName !== undefined || route.busy === 'mapping'
+          ? t.routeMap
+          : t.routeTask
         : t.connectionTitle;
   const detail =
     error !== undefined

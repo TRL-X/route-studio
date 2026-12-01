@@ -32,6 +32,12 @@ export function DeviceUpload({
       bytes.every((v, i) => v === state.transferBytes![i]),
     [bytes, state.transferBytes],
   );
+  if (state.pending && state.mapName !== undefined)
+    return (
+      <Button variant="surface" onClick={onManage}>
+        {t.routeMap}
+      </Button>
+    );
   const showTransfer = samePayload || state.pending;
   const done = samePayload && state.progress?.state === 'ready';
   const verifying = state.pending && state.progress?.state === 'verifying';

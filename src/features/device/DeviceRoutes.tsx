@@ -8,6 +8,7 @@ import type { DeviceControls } from './useDeviceRoutes';
 import type { DeviceRoute } from '../../device/routes';
 import { parenthetical, punctuation, type Lang } from '../../i18n/index';
 import { deviceError, deviceStrings } from './deviceStrings';
+import { RouteMapPanel } from './RouteMapPanel';
 import './device-routes.css';
 import './device-dialog.css';
 
@@ -99,18 +100,23 @@ export function DeviceTransfer({
   const progress = state.progress;
   const [endingTask, setEndingTask] = useState(false);
   const percent = Math.floor(((progress?.off ?? 0) * 100) / Math.max(1, state.totalBytes));
+  const map = state.mapName !== undefined;
   const message = state.cancelling
     ? t.cancelling
     : !state.busy && state.pending
       ? progress?.state === 'verifying'
-        ? t.verifyPaused
+        ? map
+          ? t.mapVerifyPaused
+          : t.verifyPaused
         : t.paused
       : progress?.state === 'ready'
-        ? t.done.replace('{name}', progress.name || t.unnamed)
+        ? (map ? t.mapDone : t.done).replace('{name}', progress.name || t.unnamed)
         : progress?.state === 'receiving'
           ? t.receiving.replace('{percent}', String(percent))
           : progress
-            ? t[progress.state]
+            ? map && progress.state === 'verifying'
+              ? t.mapVerifying
+              : t[progress.state]
             : '';
   return (
     <Flex direction="column" gap="2">
@@ -196,7 +202,8 @@ export function DeviceRoutes({
       <Flex direction="column" gap="4">
         <DeviceConnectionControls device={device} lang={lang} />
         <DeviceTransfer device={device} lang={lang} />
-        {state.catalog && (
+        <RouteMapPanel device={device} lang={lang} />
+        {state.catalog && !state.mapDraft && (
           <div className="device-route-list">
             {state.catalog.items.length === 0 ? (
               <Text size="2" color="gray">
@@ -206,7 +213,7 @@ export function DeviceRoutes({
               <Table.Root size="1">
                 <Table.Header>
                   <Table.Row>
-                    {[t.name, t.distance, t.size, t.state, t.delete].map((label) => (
+                    {[t.name, t.distance, t.size, t.state, t.actions].map((label) => (
                       <Table.ColumnHeaderCell key={label}>{label}</Table.ColumnHeaderCell>
                     ))}
                   </Table.Row>
@@ -240,16 +247,30 @@ export function DeviceRoutes({
                         </Badge>
                       </Table.Cell>
                       <Table.Cell>
-                        <Button
-                          size="1"
-                          variant="soft"
-                          color="red"
-                          aria-label={`${t.delete} ${item.name || item.id}`}
-                          disabled={!!state.busy || state.pending || item.inUse}
-                          onClick={() => setDeleting({ item, rev: state.catalog!.rev })}
-                        >
-                          {t.delete}
-                        </Button>
+                        <Flex gap="2" wrap="wrap">
+                          <Button
+                            size="1"
+                            variant="surface"
+                            disabled={!!state.busy || state.pending || item.inUse || item.state !== 'ready'}
+                            aria-label={t.mapFor.replace('{name}', item.name || String(item.id))}
+                            onClick={() => {
+                              setDeleting(null);
+                              void session.selectMap(item);
+                            }}
+                          >
+                            {t.routeMap}
+                          </Button>
+                          <Button
+                            size="1"
+                            variant="soft"
+                            color="red"
+                            aria-label={`${t.delete} ${item.name || item.id}`}
+                            disabled={!!state.busy || state.pending || item.inUse}
+                            onClick={() => setDeleting({ item, rev: state.catalog!.rev })}
+                          >
+                            {t.delete}
+                          </Button>
+                        </Flex>
                       </Table.Cell>
                     </Table.Row>
                   ))}

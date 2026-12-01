@@ -124,7 +124,7 @@ test('persists separate profiles and refuses invalid or unsupported settings', (
     setItem: (key: string, value: string) => saved.set(key, value),
   });
   const { connection } = setup();
-  connection.configure({ protocolVersion: 1, bleWritePayloadBytes: 244 });
+  connection.configure({ bleWritePayloadBytes: 244 });
   connection.select('usb');
   expect(connection.snapshot().profile.protocolVersion).toBe(2);
   connection.setMode('recovery');
@@ -137,7 +137,7 @@ test('persists separate profiles and refuses invalid or unsupported settings', (
     { bleWritePayloadBytes: 513 },
     { serialFraming: 'raw', dataBits: 7 },
     { mystery: true },
-    { routeV1Errors: { '2': 0 } },
+    { protocolVersion: 1 },
   ])
     expect(() => validateProfile(invalid, 'application-ble')).toThrow();
   expect(defaultProfile('recovery-usb').bootWaitMs).toBe(300000);
@@ -167,9 +167,12 @@ test('retains session profiles across transport changes when persistent storage 
     },
   });
   const { connection } = setup();
-  connection.configure({ protocolVersion: 1 });
+  connection.configure({ bleWritePayloadBytes: 96 });
   connection.select('usb');
   expect(connection.snapshot().profile.protocolVersion).toBe(2);
   connection.select('ble');
-  expect(connection.snapshot()).toMatchObject({ profile: { protocolVersion: 1 }, settingsSaved: false });
+  expect(connection.snapshot()).toMatchObject({
+    profile: { bleWritePayloadBytes: 96 },
+    settingsSaved: false,
+  });
 });

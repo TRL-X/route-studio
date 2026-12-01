@@ -192,7 +192,7 @@ test('keeps application USB and recovery settings separate and persists edits', 
   const peer = new FirmwarePeer();
   const dialog = await openFirmware(page, peer);
   await selectOption(dialog.getByLabel('Connection method', { exact: true }), 'usb');
-  await selectOption(dialog.getByLabel('Protocol version', { exact: true }), '1');
+  await expect(dialog.getByLabel('Protocol version', { exact: true })).toBeDisabled();
   await dialog.getByText('Advanced connection settings', { exact: true }).click();
   const profile = JSON.parse(await dialog.getByLabel('Device profile (JSON)', { exact: true }).inputValue());
   profile.baudRate = 921600;
@@ -210,7 +210,7 @@ test('keeps application USB and recovery settings separate and persists edits', 
   await page.reload();
   await deviceCommand(page, 'Update device firmware…');
   await selectOption(dialog.getByLabel('Connection method', { exact: true }), 'usb');
-  await expect(dialog.getByLabel('Protocol version', { exact: true })).toHaveAttribute('data-value', '1');
+  await expect(dialog.getByLabel('Protocol version', { exact: true })).toHaveAttribute('data-value', '2');
   await dialog.getByText('Advanced connection settings', { exact: true }).click();
   expect(
     JSON.parse(await dialog.getByLabel('Device profile (JSON)', { exact: true }).inputValue()),

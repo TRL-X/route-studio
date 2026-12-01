@@ -24,3 +24,12 @@
 .device-upload-status .device-manage-link {
   margin: 0;
 }
+
+.route-map-preview {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  background: #f3f5f4;
+  border-radius: var(--radius-2);
+}
